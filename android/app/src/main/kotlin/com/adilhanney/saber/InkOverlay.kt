@@ -23,9 +23,7 @@ import java.io.File
 import androidx.annotation.RequiresApi
 import androidx.graphics.lowlatency.LowLatencyCanvasView
 import androidx.input.motionprediction.MotionEventPredictor
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -48,12 +46,9 @@ import kotlin.math.min
 ///     refresh behind at most. Used where the front buffer can't be made or
 ///     never draws.
 ///
-/// Optionally (on by default) the line is drawn a little ahead of the pen:
-/// a Kalman filter (androidx.input motionprediction) guesses where the pen
-/// will be when the picture reaches the screen, at most 32 ms ahead, less
-/// when the pen turns or slows down. That guessed piece is only shown on
-/// this layer: it is wiped and drawn again with every new point, taken away
-/// when the pen lifts, and never becomes part of the saved stroke.
+/// On steady strokes the optional predictor supplies a short forward tip.
+/// Real samples and their matching tip are published together. No predicted
+/// point enters the stroke, and lifting the pen removes the tip.
 ///
 /// The app draws the finished stroke itself, and then has this layer
 /// cleared. Everything is optional: without a layer, or with the option off,
@@ -129,28 +124,6 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         val bottom = max(y0 + r0, y1 + r1) + 2f
     }
 
-    /// The guessed piece ahead of the pen: a polyline starting at the
-    /// pen's last real point, drawn at one width.
-    private class Prediction(val points: FloatArray, val radius: Float, val color: Int) {
-        val count get() = points.size / 2
-        fun bounds(into: RectF) {
-            into.setEmpty()
-            if (count == 0) return
-            var l = Float.MAX_VALUE
-            var t = Float.MAX_VALUE
-            var r = -Float.MAX_VALUE
-            var b = -Float.MAX_VALUE
-            for (i in 0 until count) {
-                l = min(l, points[2 * i])
-                t = min(t, points[2 * i + 1])
-                r = max(r, points[2 * i])
-                b = max(b, points[2 * i + 1])
-            }
-            val pad = radius + 2f
-            into.set(l - pad, t - pad, r + pad, b + pad)
-        }
-    }
-
     /// Where the drawing ends up: the front buffer or a plain surface.
     private interface Backend {
         val view: View
@@ -169,9 +142,12 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
     private var backend: Backend? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    private val pending = ConcurrentLinkedQueue<Segment>()
-    private val noPrediction = Prediction(FloatArray(0), 0f, 0)
-    private val prediction = AtomicReference(noPrediction)
+    // Only the main thread stages points. Exchange a complete event batch
+    // with the renderer so a new tip never appears on an older sample.
+    private val staged = ArrayList<Segment>()
+    private val exchange = Any()
+    private var pending = ArrayList<Segment>()
+    private var prediction: Segment? = null
 
     // The stroke being written (touched only from the main thread).
     private var active = false
@@ -203,10 +179,10 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
     // Restrict intersection tests to small runs near the tip on long strokes.
     private val blockSize = 32
     private val blocks = ArrayList<RectF>()
-    private val fresh = ArrayList<Segment>()
+    private var fresh = ArrayList<Segment>()
     @Volatile private var measuring = false
     private var secondaryStarts = 0
-    private var drawnPrediction = noPrediction
+    private var drawnPrediction: Segment? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val capsuleShader: RuntimeShader? by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -217,7 +193,6 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
     }
     private val path = Path()
     private val dirty = RectF()
-    private val scratch = RectF()
 
     /// Sets how strokes are drawn, or turns the overlay off (null). Returns
     /// whether it can draw.
@@ -362,8 +337,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
                 MotionEvent.ACTION_MOVE -> if (active) {
                     record(event)
                     if (addAll(event)) {
-                        updatePrediction()
-                        b.requestDraw()
+                        publish(b, nextPrediction())
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (active &&
@@ -384,8 +358,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         active = false
         stroke = null
         predictor = null
-        pending.clear()
-        prediction.set(noPrediction)
+        staged.clear()
         clear()
     }
 
@@ -415,13 +388,12 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             frontRequests.set(0)
             frontDraws.set(0)
         }
-        prediction.set(noPrediction)
         startPredictor(event, b.view)
         lastX = x + shiftX
         lastY = y + shiftY
         lastRadius = radiusAt(config, event.getPressure(index), 0f)
         push(lastX, lastY, lastRadius, lastX, lastY, lastRadius, config.color, event.eventTime)
-        b.requestDraw()
+        publish(b)
     }
 
     private fun startPredictor(event: MotionEvent, view: View) {
@@ -465,7 +437,6 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
                 stylus.recycle()
             }
         } catch (_: Throwable) {
-            prediction.set(noPrediction)
             // An event the predictor doesn't accept: start it afresh with
             // the next stroke.
             predictor = null
@@ -497,67 +468,41 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         lastRadius = r
     }
 
-    /// Asks the predictor where the pen is heading and keeps that as the
-    /// piece to draw ahead of it (or none).
-    private fun updatePrediction() {
-        val config = stroke ?: return
-        if (!config.predict) return
-        if (reach.limitPx <= 0f) {
-            prediction.set(noPrediction)
-            return
-        }
-        val p = predictor ?: return
-        val predicted = try {
-            p.predict()
+    // Use only the first future point, within every positive vendor budget.
+    // Direction always comes from the pen, never from the Kalman extrapolation.
+    private fun nextPrediction(): Segment? {
+        val config = stroke ?: return null
+        if (!config.predict || reach.limitPx <= 0f) return null
+        val p = try {
+            predictor?.predict()
         } catch (_: Throwable) {
             null
-        }
-        if (predicted == null) {
-            prediction.set(noPrediction)
-            return
-        }
+        } ?: return null
         try {
-            val i = predicted.findPointerIndex(penId).let { if (it < 0) 0 else it }
-            val rawCount = predicted.historySize + 1
-            val count = if (config.predictionPointLimit > 0) {
-                min(rawCount, config.predictionPointLimit)
-            } else {
-                rawCount
+            var i = p.findPointerIndex(penId)
+            if (i < 0) {
+                if (p.pointerCount != 1 || p.getToolType(0) != MotionEvent.TOOL_TYPE_STYLUS) return null
+                i = 0
             }
-            val points = FloatArray(2 * (count + 1))
-            points[0] = lastX
-            points[1] = lastY
-            var n = 1
-            var length = 0f
-            // Never further ahead than a few pen widths: a guess that runs
-            // far is the one that is most often wrong.
-            val maxLength = min(reach.limitPx, max(config.sizePx * 4f, 48f))
-            for (h in 0 until count) {
-                val x = (if (h < count - 1) predicted.getHistoricalX(i, h) else predicted.getX(i)) + shiftX
-                val y = (if (h < count - 1) predicted.getHistoricalY(i, h) else predicted.getY(i)) + shiftY
-                val px = points[2 * (n - 1)]
-                val py = points[2 * (n - 1) + 1]
-                val step = hypot(x - px, y - py)
-                if (step < 0.01f) continue
-                if (!reach.isForward(x - px, y - py)) break
-                if (length + step > maxLength) {
-                    val f = (maxLength - length) / step
-                    points[2 * n] = px + (x - px) * f
-                    points[2 * n + 1] = py + (y - py) * f
-                    n++
-                    break
-                }
-                length += step
-                points[2 * n] = x
-                points[2 * n + 1] = y
-                n++
+            val count = p.historySize + 1
+            val budget = if (config.predictionPointLimit > 0) min(count, config.predictionPointLimit) else count
+            for (h in 0 until budget) {
+                val historical = h < p.historySize
+                val at = if (historical) p.getHistoricalEventTime(h) else p.eventTime
+                if (at <= reach.time) continue
+                val x = if (historical) p.getHistoricalX(i, h) else p.getX(i)
+                val y = if (historical) p.getHistoricalY(i, h) else p.getY(i)
+                val lead = reach.projectedLead(x + shiftX - lastX, y + shiftY - lastY, lastRadius, at)
+                if (lead <= 0f) return null
+                return Segment(
+                    lastX, lastY, lastRadius,
+                    lastX + reach.axisX * lead, lastY + reach.axisY * lead, lastRadius,
+                    config.color, at, false,
+                )
             }
-            prediction.set(
-                if (n < 2) noPrediction
-                else Prediction(points.copyOf(2 * n), lastRadius, config.color)
-            )
+            return null
         } finally {
-            predicted.recycle()
+            p.recycle()
         }
     }
 
@@ -565,8 +510,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         active = false
         stroke = null
         // The last picture has the pen's real line only.
-        prediction.set(noPrediction)
-        b.requestDraw()
+        publish(b)
         if (b.frontBuffer) {
             mainHandler.postDelayed({ checkFront() }, 250)
         }
@@ -591,20 +535,34 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         x0: Float, y0: Float, r0: Float, x1: Float, y1: Float, r1: Float, color: Int,
         at: Long,
     ) {
-        // Nothing drawing it (no surface yet): don't let it pile up.
-        if (pending.size > 20000) pending.clear()
-        pending.add(Segment(x0, y0, r0, x1, y1, r1, color, at, nextIsFirst))
+        staged.add(Segment(x0, y0, r0, x1, y1, r1, color, at, nextIsFirst))
         nextIsFirst = false
+    }
+
+    private fun publish(b: Backend, tip: Segment? = null) {
+        synchronized(exchange) {
+            if (pending.size > 20000) pending.clear()
+            for (i in staged.indices) pending.add(staged[i])
+            prediction = tip
+        }
+        staged.clear()
+        b.requestDraw()
+    }
+
+    private fun discardPending() = synchronized(exchange) {
+        pending.clear()
+        prediction = null
     }
 
     /// Wipes the overlay (the app has drawn the finished stroke).
     fun clear() {
         if (active) return
+        discardPending()
         val b = backend ?: return
         b.onDrawThread {
             strokeSegments.clear()
             blocks.clear()
-            drawnPrediction = noPrediction
+            drawnPrediction = null
         }
         b.clear()
     }
@@ -618,7 +576,12 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
     /// (the layer's contents were lost).
     private fun paintFrame(canvas: Canvas, whole: Boolean): Int {
         fresh.clear()
-        while (true) fresh.add(pending.poll() ?: break)
+        val ahead = synchronized(exchange) {
+            val swap = fresh
+            fresh = pending
+            pending = swap
+            prediction
+        }
         for (s in fresh) {
             if (s.first) {
                 strokeSegments.clear()
@@ -628,7 +591,6 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             blocks.last().union(s.left, s.top, s.right, s.bottom)
             strokeSegments.add(s)
         }
-        val ahead = prediction.get()
 
         if (whole) {
             canvas.drawColor(0, PorterDuff.Mode.CLEAR)
@@ -637,10 +599,8 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             dirty.setEmpty()
             for (s in fresh) dirty.union(s.left, s.top, s.right, s.bottom)
             if (ahead !== drawnPrediction) {
-                drawnPrediction.bounds(scratch)
-                if (!scratch.isEmpty) dirty.union(scratch)
-                ahead.bounds(scratch)
-                if (!scratch.isEmpty) dirty.union(scratch)
+                drawnPrediction?.let { dirty.union(it.left, it.top, it.right, it.bottom) }
+                ahead?.let { dirty.union(it.left, it.top, it.right, it.bottom) }
             }
             if (dirty.isEmpty) return 0
             canvas.save()
@@ -656,7 +616,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             }
             canvas.restore()
         }
-        drawPrediction(canvas, ahead)
+        if (ahead != null) drawSegment(canvas, ahead)
         drawnPrediction = ahead
 
         if (!measuring) return fresh.size
@@ -666,22 +626,12 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
                 if (delays.size >= 20000) break
                 delays.add((posted - s.at).coerceAtLeast(0))
             }
-            if (ahead.count > 1) predictedFrames++
+            if (ahead != null) {
+                predictedFrames++
+                maxLeadPx = max(maxLeadPx, hypot(ahead.x1 - ahead.x0, ahead.y1 - ahead.y0))
+            }
         }
         return fresh.size
-    }
-
-    private fun drawPrediction(canvas: Canvas, p: Prediction) {
-        if (p.count < 2) return
-        val pts = p.points
-        for (k in 1 until p.count) {
-            drawSegment(
-                canvas,
-                pts[2 * k - 2], pts[2 * k - 1], p.radius,
-                pts[2 * k], pts[2 * k + 1], p.radius,
-                p.color,
-            )
-        }
     }
 
     private fun drawSegment(canvas: Canvas, s: Segment) =
@@ -850,7 +800,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         private val drawRunnable = Runnable {
             scheduled = false
             if (!ready) {
-                pending.clear()
+                discardPending()
                 return@Runnable
             }
             val holder = surfaceView.holder
@@ -874,11 +824,13 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
     /// being handed to the screen (milliseconds), for the latency report.
     private val delays = ArrayList<Long>()
     private var predictedFrames = 0
+    private var maxLeadPx = 0f
 
     fun resetStats() {
         synchronized(delays) {
             delays.clear()
             predictedFrames = 0
+            maxLeadPx = 0f
             secondaryStarts = 0
             measuring = true
         }
@@ -890,10 +842,12 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
     fun stats(): Map<String, Any>? {
         val sorted: List<Long>
         val predicted: Int
+        val longestTip: Float
         synchronized(delays) {
             measuring = false
             sorted = delays.sorted()
             predicted = predictedFrames
+            longestTip = maxLeadPx
         }
         if (sorted.isEmpty()) return null
         fun at(p: Int) = sorted[((sorted.size - 1) * p / 100)].toDouble()
@@ -906,6 +860,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             "frontBuffer" to if (backend?.frontBuffer == true) 1.0 else 0.0,
             "frontUnsupported" to if (frontUnsupported) 1.0 else 0.0,
             "predictedFrames" to predicted.toDouble(),
+            "maxLeadPx" to longestTip.toDouble(),
         )
     }
 }

@@ -163,13 +163,19 @@ void main() {
     () {
       final text = simulate(
         overlayEnabled: true,
-        overlay: {'count': 42, 'secondaryStarts': 3, 'predictedFrames': 12},
+        overlay: {
+          'count': 42,
+          'secondaryStarts': 3,
+          'predictedFrames': 12,
+          'maxLeadPx': 1.5,
+        },
       ).toText();
       expect(
         text,
         contains('Başka bir temas varken başlayan kalem çizgisi: 3'),
       );
       expect(text, contains('12 karede'));
+      expect(text, contains('En uzun geçici uç: 1.50 fiziksel piksel'));
     },
   );
 

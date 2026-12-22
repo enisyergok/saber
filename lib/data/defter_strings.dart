@@ -1068,8 +1068,8 @@ abstract class DefterStrings {
       : 'The page fills the screen; the tools float in capsules at the top, with the options of the tool in use right under them';
   static String get penPredict => _tr ? 'Kalem tahmini' : 'Pen prediction';
   static String get penPredictSubtitle => _tr
-      ? 'Hızlı canlı çizgi açıkken çizgiyi kalemin biraz önüne, kalemin gideceği yere çizer (Kalman). Tahmin edilen parça kaydedilmez, kalem kalkınca silinir'
-      : 'With fast live ink on, draws the line slightly ahead of the pen, where it is heading (Kalman). The guessed part is never saved and goes away when the pen lifts';
+      ? 'Hızlı canlı çizgide kararlı hareketlerde ucu en fazla 1,5 ekran pikseli uzatır. Keskin dönüşte tahmini keser. Tahmin kaydedilmez.'
+      : 'Fast live ink extends steady strokes by up to 1.5 screen pixels. Prediction stops on sharp turns and is never saved.';
   static String get holdToSnapSubtitle => _tr
       ? 'Bir şekil çizip kalemi bekletince çizgi düzgün şekle dönüşür'
       : 'Draw a shape and hold the pen still to straighten it';

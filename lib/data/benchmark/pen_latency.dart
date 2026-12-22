@@ -364,6 +364,12 @@ class PenLatencyReport {
         b.writeln("Başka bir temas varken başlayan kalem çizgisi: ${fast['secondaryStarts']!.toInt()}");
       }
       final predicted = fast['predictedFrames'] ?? 0;
+      final maxLeadPx = fast['maxLeadPx'];
+      if (predicted > 0 && maxLeadPx != null) {
+        b.writeln(
+          'En uzun geçici uç: ${maxLeadPx.toStringAsFixed(2)} fiziksel piksel',
+        );
+      }
       b.writeln(
         predicted > 0
             ? 'Canlı çizgide tahmin (Kalman): ${predicted.toStringAsFixed(0)} '
