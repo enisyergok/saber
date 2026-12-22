@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart';
 import 'package:saber/data/benchmark/pen_latency.dart';
 import 'package:saber/data/prefs.dart';
+import 'package:saber/data/tools/stylus_profile.dart';
 
 /// Records how the real editor handles pen input, for [PenLatencyReport].
 ///
@@ -50,11 +51,16 @@ class PenLatencyProbe {
     final recorder = _recorder;
     _recorder = null;
     if (recorder == null) return null;
+    final enabled = stows.penOverlay.value;
+    final requested =
+        stows.penPredict.value && StylusProfile.vendorPredictionEnabled;
+    final stats = await _overlayStats();
     return recorder.finish(
-      prediction: false,
+      prediction: requested,
+      overlayEnabled: enabled,
       displayHz: _displayHz(),
       displayModes: await _displayModes(),
-      overlay: await _overlayStats(),
+      overlay: stats,
     );
   }
 

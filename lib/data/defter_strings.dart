@@ -132,8 +132,8 @@ abstract class DefterStrings {
   static String get huaweiPenPrediction =>
       _tr ? 'Huawei düşük gecikme' : 'Huawei low latency';
   static String get huaweiPenPredictionSubtitle => _tr
-      ? 'Huawei kalem tahminini ve hızlı önizleme akışını kullanır'
-      : 'Uses Huawei pen prediction and the fast preview path';
+      ? 'Huawei profilinde hareket tahminine izin verir. Hızlı canlı çizgi ve Kalem tahmini açık olmalıdır.'
+      : 'Allows prediction on the Huawei profile. Requires Fast live ink and Pen prediction.';
   static String get penStablePrecision =>
       _tr ? 'Sabit çizgide hassasiyet' : 'Stable-stroke precision';
   static String get penStablePrecisionSubtitle => _tr

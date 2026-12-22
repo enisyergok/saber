@@ -33,6 +33,39 @@ void main() {
     PenAssist.showReadout(null);
   });
 
+  test('precision follows local speed far from the initial pen contact', () {
+    final pen = Pen.fountainPen();
+    final baseline = pen.options.streamline;
+    stows.penStablePrecision.value = true;
+    pen.onDragStart(const Offset(50, 50), page, 0, 0.4, at: Duration.zero);
+    try {
+      pen.onDragUpdate(
+        const Offset(150, 50),
+        0.4,
+        at: const Duration(milliseconds: 40),
+      );
+      for (var step = 1; step <= 3; step++) {
+        pen.onDragUpdate(
+          Offset(150 + 0.2 * step, 50),
+          0.4,
+          at: Duration(milliseconds: 40 + 4 * step),
+        );
+      }
+      expect(
+        Pen.currentStroke!.options.streamline,
+        closeTo(baseline * 0.35, 0.0001),
+      );
+      pen.onDragUpdate(
+        const Offset(160, 50),
+        0.4,
+        at: const Duration(milliseconds: 56),
+      );
+      expect(Pen.currentStroke!.options.streamline, baseline);
+    } finally {
+      pen.onDragEnd();
+    }
+  });
+
   group('Ruler', () {
     test('every line is straight from where the pen went down', () {
       stows.rulerMode.value = true;

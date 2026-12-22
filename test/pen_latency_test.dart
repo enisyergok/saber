@@ -9,6 +9,7 @@ PenLatencyReport simulate({
   int spanUs = 10000,
   int seconds = 2,
   bool prediction = true,
+  bool? overlayEnabled,
   int slowEvery = 0,
   int clockOffsetUs = 0,
   Map<String, double>? overlay,
@@ -39,6 +40,7 @@ PenLatencyReport simulate({
   }
   return recorder.finish(
     prediction: prediction,
+    overlayEnabled: overlayEnabled,
     displayHz: 120,
     overlay: overlay,
   );
@@ -74,10 +76,7 @@ void main() {
   test('software latency is event age plus frame cost', () {
     final report = simulate(spanUs: 10000);
     expect(report.spanMs.p50, closeTo(10, 0.01));
-    expect(
-      report.softwareLatencyMs,
-      closeTo(report.ageMs.p50 + 10, 0.01),
-    );
+    expect(report.softwareLatencyMs, closeTo(report.ageMs.p50 + 10, 0.01));
     expect(report.softwareLatencyMs, inInclusiveRange(10, 14.2));
   });
 
@@ -98,7 +97,10 @@ void main() {
 
   test('the worst case is above the typical case when frames are uneven', () {
     final report = simulate(slowEvery: 5);
-    expect(report.softwareLatencyWorstMs, greaterThan(report.softwareLatencyMs));
+    expect(
+      report.softwareLatencyWorstMs,
+      greaterThan(report.softwareLatencyMs),
+    );
     expect(report.spanMs.max, closeTo(30, 0.01));
   });
 
@@ -138,6 +140,38 @@ void main() {
     expect(report.hasData, isFalse);
     expect(report.toText(), contains('Yeterli veri yok'));
   });
+
+  test(
+    'MatePad baseline distinguishes the preference from actual prediction',
+    () {
+      final text = simulate(
+        frameUs: 16667,
+        eventUs: 4000,
+        overlayEnabled: false,
+      ).toText();
+      expect(text, contains('250 Hz'));
+      expect(text, contains('60 Hz'));
+      expect(text, contains('Kalem tahmini: açık (ayar)'));
+      expect(text, contains('Hızlı canlı çizgi ayarı: kapalı'));
+      expect(text, contains('tahmin kullanılmadı'));
+      expect(text, isNot(contains('Kalem tahmini: kapalı')));
+    },
+  );
+
+  test(
+    'active preview reports secondary stylus starts and predicted frames',
+    () {
+      final text = simulate(
+        overlayEnabled: true,
+        overlay: {'count': 42, 'secondaryStarts': 3, 'predictedFrames': 12},
+      ).toText();
+      expect(
+        text,
+        contains('Başka bir temas varken başlayan kalem çizgisi: 3'),
+      );
+      expect(text, contains('12 karede'));
+    },
+  );
 
   test('the text shows the main numbers', () {
     final text = simulate(prediction: false).toText();
@@ -186,7 +220,10 @@ void main() {
     ).toText();
     expect(surface, contains('ön tampon bu cihazda çalışmadı'));
     expect(surface, contains('+1 kare'));
-    expect(surface, contains('Canlı çizgide tahmin (Kalman): bu kayıtta kullanılmadı'));
+    expect(
+      surface,
+      contains('Canlı çizgide tahmin (Kalman): bu kayıtta kullanılmadı'),
+    );
   });
 
   test('without the fast live ink the report says so', () {

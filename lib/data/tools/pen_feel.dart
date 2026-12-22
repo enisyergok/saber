@@ -27,8 +27,13 @@ abstract class PenFeel {
     bool creative = false,
   }) {
     if (previous == null) return current.clamp(0.0, 1.0);
-    final response = creative ? 0.58 : StylusProfile.pressureResponse;
-    return (previous + (current - previous) * response).clamp(0.0, 1.0);
+    // Filter pressure noise, but don't carry the previous line width through
+    // a deliberate change. Keep the creative brush's softer response.
+    final delta = current - previous;
+    final weight = ((delta.abs() - 0.04) / 0.21).clamp(0.0, 1.0);
+    final base = StylusProfile.pressureResponse;
+    final response = creative ? 0.58 : base + (1 - base) * weight;
+    return (previous + delta * response).clamp(0.0, 1.0);
   }
 
   /// The angle the calligraphy pen's flat nib is held at: 45 degrees, so

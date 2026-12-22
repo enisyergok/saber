@@ -59,7 +59,7 @@ import kotlin.math.min
 /// cleared. Everything is optional: without a layer, or with the option off,
 /// nothing here does anything and the app draws as it always did. Input
 /// events are only looked at, never consumed or changed.
-class InkOverlay(private val activity: Activity) {
+class InkOverlay(private val activity: Activity, private val onLayerReady: () -> Unit) {
     private companion object {
         /// HardwareBuffer.USAGE_COMPOSER_OVERLAY (public from Android 13,
         /// understood long before; androidx.graphics uses it the same way).
@@ -69,7 +69,7 @@ class InkOverlay(private val activity: Activity) {
         const val frontThreadName = "LowLatencyCanvasThread"
 
         // Android's RuntimeShader version of the capsule SDF. The Canvas
-        // fallback above remains active on Android 9 and earlier.
+        // fallback is used on software canvases and before API 33.
         const val CAPSULE_SHADER = """
             uniform float2 uStart;
             uniform float2 uEnd;
@@ -84,7 +84,7 @@ class InkOverlay(private val activity: Activity) {
                 float radius = mix(uRadiusStart, uRadiusEnd, t);
                 float distanceToInk = distance(p, uStart + ab * t) - radius;
                 half alpha = 1.0 - smoothstep(-1.0, 1.0, distanceToInk);
-                return half4(uColor.rgb, uColor.a * alpha);
+                return half4(uColor.rgb * uColor.a * alpha, uColor.a * alpha);
             }
         """
 
@@ -177,6 +177,10 @@ class InkOverlay(private val activity: Activity) {
     private var active = false
     private var stroke: Config? = null
     private var penId = -1
+    private var penDownTime = 0L
+    private val penProperties = arrayOf(MotionEvent.PointerProperties())
+    private val penCoords = arrayOf(MotionEvent.PointerCoords())
+    private val reach = PredictionReach()
     private var lastX = 0f
     private var lastY = 0f
     private var lastRadius = 0f
@@ -196,11 +200,17 @@ class InkOverlay(private val activity: Activity) {
     // -- drawing state (touched only on the drawing thread) ------------------
 
     private val strokeSegments = ArrayList<Segment>()
+    // Restrict intersection tests to small runs near the tip on long strokes.
+    private val blockSize = 32
+    private val blocks = ArrayList<RectF>()
+    private val fresh = ArrayList<Segment>()
+    @Volatile private var measuring = false
+    private var secondaryStarts = 0
     private var drawnPrediction = noPrediction
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val capsuleShader: RuntimeShader? by lazy {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            RuntimeShader(CAPSULE_SHADER)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { RuntimeShader(CAPSULE_SHADER) }.getOrNull()
         } else {
             null
         }
@@ -213,7 +223,10 @@ class InkOverlay(private val activity: Activity) {
     /// whether it can draw.
     fun setConfig(next: Config?): Boolean {
         config = next
-        if (next == null) return backend != null
+        if (next == null) {
+            if (active) cancelStroke()
+            return backend != null
+        }
         if (backend == null) create()
         return backend != null
     }
@@ -294,6 +307,8 @@ class InkOverlay(private val activity: Activity) {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
+        // The ink layer can appear well after the first refresh-rate request.
+        view.postOnAnimation { if (view.isAttachedToWindow) onLayerReady() }
     }
 
     /// The front buffer was asked to draw over two whole strokes and never
@@ -339,7 +354,11 @@ class InkOverlay(private val activity: Activity) {
         val b = backend ?: return
         try {
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> begin(event, config, b)
+                MotionEvent.ACTION_DOWN -> {
+                    if (active) cancelStroke()
+                    begin(event, config, b)
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> if (!active) begin(event, config, b)
                 MotionEvent.ACTION_MOVE -> if (active) {
                     record(event)
                     if (addAll(event)) {
@@ -347,40 +366,36 @@ class InkOverlay(private val activity: Activity) {
                         b.requestDraw()
                     }
                 }
-                MotionEvent.ACTION_UP -> if (active) {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (active &&
+                    event.getPointerId(event.actionIndex) == penId) {
                     record(event)
                     addAll(event)
                     end(b)
                 }
-                MotionEvent.ACTION_POINTER_DOWN -> if (active) record(event)
-                MotionEvent.ACTION_POINTER_UP -> if (active) {
-                    if (event.getPointerId(event.actionIndex) == penId) {
-                        end(b)
-                    } else {
-                        record(event)
-                    }
-                }
-                MotionEvent.ACTION_CANCEL -> if (active) {
-                    active = false
-                    stroke = null
-                    pending.clear()
-                    prediction.set(noPrediction)
-                    clear()
-                }
+                MotionEvent.ACTION_CANCEL -> if (active) cancelStroke()
             }
         } catch (_: Throwable) {
             // Drawing aid only: input must never be affected.
-            active = false
+            runCatching { cancelStroke() }
         }
     }
 
-    private fun begin(event: MotionEvent, config: Config, b: Backend) {
+    private fun cancelStroke() {
         active = false
-        if (event.getToolType(0) != MotionEvent.TOOL_TYPE_STYLUS) return
+        stroke = null
+        predictor = null
+        pending.clear()
+        prediction.set(noPrediction)
+        clear()
+    }
+
+    private fun begin(event: MotionEvent, config: Config, b: Backend) {
+        val index = StylusInput.contactIndex(event.actionMasked, event.actionIndex, false, event::getToolType)
+        if (index < 0) return
         // The pen's button does something else than writing.
         if (event.buttonState != 0) return
-        val x = event.x
-        val y = event.y
+        val x = event.getX(index)
+        val y = event.getY(index)
         if (x < config.left || x > config.right || y < config.top || y > config.bottom) return
 
         val location = IntArray(2)
@@ -390,7 +405,10 @@ class InkOverlay(private val activity: Activity) {
         mainHandler.removeCallbacks(lateClear)
         stroke = config
         active = true
-        penId = event.getPointerId(0)
+        penId = event.getPointerId(index)
+        penDownTime = event.eventTime
+        if (measuring && event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) secondaryStarts++
+        reach.reset(penDownTime)
         run = 0f
         nextIsFirst = true
         if (b.frontBuffer) {
@@ -401,7 +419,7 @@ class InkOverlay(private val activity: Activity) {
         startPredictor(event, b.view)
         lastX = x + shiftX
         lastY = y + shiftY
-        lastRadius = radiusAt(config, event.pressure, 0f)
+        lastRadius = radiusAt(config, event.getPressure(index), 0f)
         push(lastX, lastY, lastRadius, lastX, lastY, lastRadius, config.color, event.eventTime)
         b.requestDraw()
     }
@@ -410,7 +428,7 @@ class InkOverlay(private val activity: Activity) {
         if (stroke?.predict != true) return
         try {
             if (predictor == null) predictor = MotionEventPredictor.newInstance(view)
-            predictor?.record(event)
+            record(event)
         } catch (_: Throwable) {
             predictor = null
         }
@@ -419,8 +437,35 @@ class InkOverlay(private val activity: Activity) {
     private fun record(event: MotionEvent) {
         if (stroke?.predict != true) return
         try {
-            predictor?.record(event)
+            val target = predictor ?: return
+            val i = event.findPointerIndex(penId)
+            if (i < 0) return
+            // Preserve the real stylus ID across pointer reordering. Only the
+            // predictor needs a single-pointer stream. Flutter receives the
+            // original event, and addAll always consumes all historical points.
+            if (event.pointerCount == 1 && event.downTime == penDownTime) {
+                target.record(event)
+                return
+            }
+            val action = when (event.actionMasked) {
+                MotionEvent.ACTION_POINTER_DOWN -> MotionEvent.ACTION_DOWN
+                MotionEvent.ACTION_POINTER_UP -> MotionEvent.ACTION_UP
+                else -> event.actionMasked
+            }
+            event.getPointerProperties(i, penProperties[0])
+            event.getPointerCoords(i, penCoords[0])
+            val stylus = MotionEvent.obtain(
+                penDownTime, event.eventTime, action, 1, penProperties, penCoords,
+                event.metaState, event.buttonState, event.xPrecision, event.yPrecision,
+                event.deviceId, event.edgeFlags, event.source, event.flags,
+            )
+            try {
+                target.record(stylus)
+            } finally {
+                stylus.recycle()
+            }
         } catch (_: Throwable) {
+            prediction.set(noPrediction)
             // An event the predictor doesn't accept: start it afresh with
             // the next stroke.
             predictor = null
@@ -443,6 +488,7 @@ class InkOverlay(private val activity: Activity) {
     }
 
     private fun add(x: Float, y: Float, pressure: Float, config: Config, at: Long) {
+        reach.sample(x - lastX, y - lastY, at)
         run += hypot(x - lastX, y - lastY)
         val r = radiusAt(config, pressure, run)
         push(lastX, lastY, lastRadius, x, y, r, config.color, at)
@@ -456,6 +502,10 @@ class InkOverlay(private val activity: Activity) {
     private fun updatePrediction() {
         val config = stroke ?: return
         if (!config.predict) return
+        if (reach.limitPx <= 0f) {
+            prediction.set(noPrediction)
+            return
+        }
         val p = predictor ?: return
         val predicted = try {
             p.predict()
@@ -481,7 +531,7 @@ class InkOverlay(private val activity: Activity) {
             var length = 0f
             // Never further ahead than a few pen widths: a guess that runs
             // far is the one that is most often wrong.
-            val maxLength = max(config.sizePx * 4f, 48f)
+            val maxLength = min(reach.limitPx, max(config.sizePx * 4f, 48f))
             for (h in 0 until count) {
                 val x = (if (h < count - 1) predicted.getHistoricalX(i, h) else predicted.getX(i)) + shiftX
                 val y = (if (h < count - 1) predicted.getHistoricalY(i, h) else predicted.getY(i)) + shiftY
@@ -489,6 +539,7 @@ class InkOverlay(private val activity: Activity) {
                 val py = points[2 * (n - 1) + 1]
                 val step = hypot(x - px, y - py)
                 if (step < 0.01f) continue
+                if (!reach.isForward(x - px, y - py)) break
                 if (length + step > maxLength) {
                     val f = (maxLength - length) / step
                     points[2 * n] = px + (x - px) * f
@@ -552,6 +603,7 @@ class InkOverlay(private val activity: Activity) {
         val b = backend ?: return
         b.onDrawThread {
             strokeSegments.clear()
+            blocks.clear()
             drawnPrediction = noPrediction
         }
         b.clear()
@@ -565,10 +617,15 @@ class InkOverlay(private val activity: Activity) {
     /// piece from before never stays behind. [whole] wipes everything first
     /// (the layer's contents were lost).
     private fun paintFrame(canvas: Canvas, whole: Boolean): Int {
-        val fresh = ArrayList<Segment>()
+        fresh.clear()
         while (true) fresh.add(pending.poll() ?: break)
         for (s in fresh) {
-            if (s.first) strokeSegments.clear()
+            if (s.first) {
+                strokeSegments.clear()
+                blocks.clear()
+            }
+            if (strokeSegments.size % blockSize == 0) blocks.add(RectF())
+            blocks.last().union(s.left, s.top, s.right, s.bottom)
             strokeSegments.add(s)
         }
         val ahead = prediction.get()
@@ -589,17 +646,20 @@ class InkOverlay(private val activity: Activity) {
             canvas.save()
             canvas.clipRect(dirty)
             canvas.drawColor(0, PorterDuff.Mode.CLEAR)
-            for (s in strokeSegments) {
-                if (s.right < dirty.left || s.left > dirty.right ||
-                    s.bottom < dirty.top || s.top > dirty.bottom
-                ) continue
-                drawSegment(canvas, s)
+            for (i in blocks.indices) {
+                if (!RectF.intersects(blocks[i], dirty)) continue
+                val start = i * blockSize
+                for (j in start until min(start + blockSize, strokeSegments.size)) {
+                    val s = strokeSegments[j]
+                    if (dirty.intersects(s.left, s.top, s.right, s.bottom)) drawSegment(canvas, s)
+                }
             }
             canvas.restore()
         }
         drawPrediction(canvas, ahead)
         drawnPrediction = ahead
 
+        if (!measuring) return fresh.size
         val posted = SystemClock.uptimeMillis()
         synchronized(delays) {
             for (s in fresh) {
@@ -633,7 +693,7 @@ class InkOverlay(private val activity: Activity) {
         x1: Float, y1: Float, r1: Float,
         color: Int,
     ) {
-        if (capsuleShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && canvas.isHardwareAccelerated && capsuleShader != null) {
             drawShaderCapsule(canvas, x0, y0, r0, x1, y1, r1, color)
             return
         }
@@ -655,7 +715,7 @@ class InkOverlay(private val activity: Activity) {
         canvas.drawCircle(x0, y0, r0, paint)
     }
 
-    @RequiresApi(Build.VERSION_CODES.S)
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun drawShaderCapsule(
         canvas: Canvas,
         x0: Float,
@@ -742,6 +802,7 @@ class InkOverlay(private val activity: Activity) {
 
         override fun surfaceCreated(holder: SurfaceHolder) {
             ready = true
+            onLayerReady()
             handler.post { wipe() }
         }
 
@@ -818,6 +879,8 @@ class InkOverlay(private val activity: Activity) {
         synchronized(delays) {
             delays.clear()
             predictedFrames = 0
+            secondaryStarts = 0
+            measuring = true
         }
     }
 
@@ -828,6 +891,7 @@ class InkOverlay(private val activity: Activity) {
         val sorted: List<Long>
         val predicted: Int
         synchronized(delays) {
+            measuring = false
             sorted = delays.sorted()
             predicted = predictedFrames
         }
@@ -835,6 +899,7 @@ class InkOverlay(private val activity: Activity) {
         fun at(p: Int) = sorted[((sorted.size - 1) * p / 100)].toDouble()
         return mapOf(
             "count" to sorted.size,
+            "secondaryStarts" to secondaryStarts,
             "p50" to at(50),
             "p95" to at(95),
             "max" to sorted.last().toDouble(),

@@ -284,6 +284,9 @@ class EditorState extends State<Editor> {
     _transformationController.addListener(_queuePenOverlaySync);
     stows.penOverlay.addListener(_queuePenOverlaySync);
     stows.penPredict.addListener(_queuePenOverlaySync);
+    stows.huaweiPenPrediction.addListener(_queuePenOverlaySync);
+    stows.huaweiPenMode.addListener(_queuePenOverlaySync);
+    stows.rulerMode.addListener(_queuePenOverlaySync);
     OpenTabs.paths.addListener(_setState);
     stows.editorPageSidebar.addListener(_setState);
     stows.penProbe.addListener(_setState);
@@ -2624,7 +2627,7 @@ class EditorState extends State<Editor> {
   /// apply (it is off, another tool is in use, the pen draws something the
   /// overlay can't show).
   Map<String, Object?>? _penOverlayConfig() {
-    if (!stows.penOverlay.value) return null;
+    if (!stows.penOverlay.value || coreInfo.readOnly) return null;
     if (ModalRoute.of(context)?.isCurrent == false) return null;
     final tool = currentTool;
     if (tool is! Pen) return null;
@@ -3644,6 +3647,20 @@ class EditorState extends State<Editor> {
   Future<void> _togglePenProbe() async {
     final probe = PenLatencyProbe.instance;
     if (!probe.recording.value) {
+      if (PenOverlay.isSupported && !stows.penOverlay.value) {
+        final enable = await showDialog<bool>(
+          context: context,
+          builder: (_) => const LiveInkPrompt(),
+        );
+        if (!mounted || enable == null) return;
+        if (enable) {
+          stows.penOverlay.value = true;
+          // Wait for the dialog route to leave before checking isCurrent.
+          await WidgetsBinding.instance.endOfFrame;
+          if (!mounted) return;
+          PenOverlay.sync(_penOverlayConfig());
+        }
+      }
       probe.start();
       return;
     }
@@ -3655,9 +3672,7 @@ class EditorState extends State<Editor> {
         text:
             '${report.toText()}\n\n'
             'Not: ${coreInfo.pages.getOrNull(currentPageIndex)?.strokes.length ?? 0} '
-            'çizgi bu sayfada, hızlı canlı çizgi '
-            '${stows.penOverlay.value ? 'açık' : 'kapalı'}, kalem tahmini '
-            '${stows.penPredict.value ? 'açık' : 'kapalı'}.',
+            'çizgi bu sayfada.',
       ),
     );
   }
@@ -4303,6 +4318,9 @@ class EditorState extends State<Editor> {
     _transformationController.removeListener(_queuePenOverlaySync);
     stows.penOverlay.removeListener(_queuePenOverlaySync);
     stows.penPredict.removeListener(_queuePenOverlaySync);
+    stows.huaweiPenPrediction.removeListener(_queuePenOverlaySync);
+    stows.huaweiPenMode.removeListener(_queuePenOverlaySync);
+    stows.rulerMode.removeListener(_queuePenOverlaySync);
     PenOverlay.sync(null);
     OpenTabs.paths.removeListener(_setState);
 

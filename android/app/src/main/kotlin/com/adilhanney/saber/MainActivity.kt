@@ -149,10 +149,8 @@ class MainActivity: FlutterActivity() {
     /// holds until it lifts.) Fingers are left as they were: nothing about
     /// scrolling gets better from it.
     private fun askForPenEventsAtOnce(event: MotionEvent) {
-        if (event.actionMasked != MotionEvent.ACTION_DOWN) return
-        val tool = event.getToolType(0)
-        if (tool != MotionEvent.TOOL_TYPE_STYLUS &&
-            tool != MotionEvent.TOOL_TYPE_ERASER) return
+        val index = StylusInput.contactIndex(event.actionMasked, event.actionIndex, true, event::getToolType)
+        if (index < 0) return
         try {
             window.decorView.requestUnbufferedDispatch(event)
         } catch (_: Exception) {
@@ -320,7 +318,7 @@ class MainActivity: FlutterActivity() {
                     when (call.method) {
                         "config" -> {
                             val config = inkConfig(call.arguments)
-                            if (ink == null && config != null) ink = InkOverlay(this)
+                            if (ink == null && config != null) ink = InkOverlay(this, ::requestHighestRefreshRate)
                             result.success(ink?.setConfig(config) ?: false)
                         }
                         "clear" -> {
@@ -328,6 +326,7 @@ class MainActivity: FlutterActivity() {
                             result.success(null)
                         }
                         "statsReset" -> {
+                            if (ink == null) ink = InkOverlay(this, ::requestHighestRefreshRate)
                             ink?.resetStats()
                             result.success(null)
                         }

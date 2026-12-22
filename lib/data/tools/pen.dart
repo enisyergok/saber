@@ -202,6 +202,7 @@ class Pen extends Tool {
     _nibMoved = false;
     _smoothedPressure = null;
     _lastSampleAt = at;
+    _previousSample = position;
     _stableSamples = 0;
     currentStroke = Stroke(
       color: color,
@@ -254,6 +255,7 @@ class Pen extends Tool {
   Offset _start = Offset.zero;
   double _pathLength = 0;
   Offset _nibAt = Offset.zero;
+  Offset _previousSample = Offset.zero;
   double _nibPressure = 0.5;
   double? _smoothedPressure;
   Duration? _lastSampleAt;
@@ -347,10 +349,18 @@ class Pen extends Tool {
     final stroke = currentStroke;
     if (stroke == null || !stows.penStablePrecision.value || at == null) return;
     final previousAt = _lastSampleAt;
-    final elapsed = previousAt == null ? 0 : (at - previousAt).inMicroseconds;
-    _lastSampleAt = at;
+    if (previousAt == null) {
+      _lastSampleAt = at;
+      _previousSample = position;
+      return;
+    }
+    final elapsed = (at - previousAt).inMicroseconds;
     if (elapsed <= 0) return;
-    final distance = (position - _nibAt).distance;
+    _lastSampleAt = at;
+    // The flat nib anchor only moves for calligraphy. Sample speed locally
+    // for all pens so precision mode also works far from the stroke origin.
+    final distance = (position - _previousSample).distance;
+    _previousSample = position;
     final speed = distance / (elapsed / Duration.microsecondsPerSecond);
     if (speed < 90) {
       _stableSamples++;

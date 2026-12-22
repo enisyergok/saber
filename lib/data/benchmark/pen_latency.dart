@@ -74,6 +74,7 @@ class PenLatencyRecorder {
 
   PenLatencyReport finish({
     required bool prediction,
+    bool? overlayEnabled,
     double? displayHz,
     String? displayModes,
     Map<String, double>? overlay,
@@ -124,6 +125,7 @@ class PenLatencyRecorder {
       events: _eventUs.length,
       kinds: _kinds.toList()..sort(),
       prediction: prediction,
+      overlayEnabled: overlayEnabled,
       displayHz: displayHz,
       eventIntervalMs: _percentile(intervals, 50) / 1000,
       frames: _frameUs.length,
@@ -183,6 +185,7 @@ class PenLatencyReport {
     required this.events,
     required this.kinds,
     required this.prediction,
+    this.overlayEnabled,
     required this.displayHz,
     required this.eventIntervalMs,
     required this.frames,
@@ -213,7 +216,9 @@ class PenLatencyReport {
   final double seconds;
   final int events;
   final List<String> kinds;
+  /// Prediction requested by settings, not proof that the device used it.
   final bool prediction;
+  final bool? overlayEnabled;
   final double? displayHz;
 
   /// Median time between two pen events.
@@ -275,7 +280,13 @@ class PenLatencyReport {
       return b.toString().trimRight();
     }
     b.writeln('Süre: ${ms(seconds)} sn, kalem: ${kinds.join(', ')}');
-    b.writeln('Kalem tahmini: ${prediction ? 'açık' : 'kapalı'}');
+    if (overlayEnabled != null) {
+      b.writeln("Hızlı canlı çizgi ayarı: ${overlayEnabled! ? 'açık' : 'kapalı'}");
+    }
+    b.writeln("Kalem tahmini: ${prediction ? 'açık' : 'kapalı'} (ayar)");
+    if (overlayEnabled == false && overlay == null) {
+      b.writeln('Hızlı çizgi kapalı olduğundan tahmin kullanılmadı.');
+    }
     b.writeln(
       'Ekran: ${displayHz == null ? '?' : displayHz!.toStringAsFixed(0)} Hz '
       'bildirildi, ${measuredHz.toStringAsFixed(0)} Hz ölçüldü',
@@ -349,6 +360,9 @@ class PenLatencyReport {
             ? 'Çizim yolu: ayrı yüzey (ön tampon bu cihazda çalışmadı)'
             : 'Çizim yolu: ayrı yüzey',
       );
+      if (fast.containsKey('secondaryStarts')) {
+        b.writeln("Başka bir temas varken başlayan kalem çizgisi: ${fast['secondaryStarts']!.toInt()}");
+      }
       final predicted = fast['predictedFrames'] ?? 0;
       b.writeln(
         predicted > 0
@@ -370,8 +384,9 @@ class PenLatencyReport {
     } else {
       b.writeln('');
       b.writeln(
-        'Hızlı canlı çizgi: bu kayıtta çizim yok (ayar kapalı ya da kalem '
-        'bu yolu kullanmıyor).',
+        overlayEnabled == true
+          ? 'Hızlı canlı çizgi: bu kayıtta çizim yok. Cetveli kapatıp opak tükenmez kalemle tekrar deneyin.'
+          : 'Hızlı canlı çizgi: bu kayıtta çizim yok.',
       );
     }
     b.write(

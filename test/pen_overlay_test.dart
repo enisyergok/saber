@@ -1,4 +1,6 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:saber/components/editor/pen_latency_dialog.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:saber/data/tools/pen_overlay.dart';
@@ -53,7 +55,44 @@ void main() {
     expect(calls, ['config', 'config', 'config']);
   });
 
-  testWidgets('the overlay is cleared two frames after a stroke', (tester) async {
+  testWidgets(
+    'fast ink prompt preserves baseline and requires explicit activation',
+    (tester) async {
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      bool? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  result = await showDialog<bool>(
+                    context: context,
+                    builder: (_) => const LiveInkPrompt(),
+                  );
+                },
+                child: const Text('measure'),
+              ),
+            ),
+          ),
+        ),
+      );
+      for (final enable in [false, true]) {
+        await tester.tap(find.text('measure'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(Key(enable ? 'probeFastInk' : 'probeBaseline')),
+        );
+        await tester.pumpAndSettle();
+        expect(result, enable);
+      }
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
+
+  testWidgets('the overlay is cleared two frames after a stroke', (
+    tester,
+  ) async {
     PenOverlay.sync(config());
     await tester.pump();
     calls.clear();

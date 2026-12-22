@@ -61,15 +61,15 @@ jobs:
         run: flutter config --no-cli-animations
 
       - name: Test Noteva
-        run: flutter test --concurrency=1 test/noteva_library_test.dart test/browse_navigation_test.dart test/trash_test.dart test/home_dashboard_test.dart test/interface_redesign_test.dart test/flashcards_test.dart test/library_navigation_test.dart test/live_note_cover_test.dart test/new_notebook_wizard_test.dart test/gn_pen_settings_test.dart test/note_search_test.dart test/editor_notebook_spec_test.dart test/packaged_paper_preview_test.dart test/cover_designs_test.dart
+        run: flutter test --concurrency=1 test/pen_latency_test.dart test/pen_tools_test.dart test/pen_feel_test.dart test/pen_overlay_test.dart test/palm_rejection_test.dart test/noteva_library_test.dart test/browse_navigation_test.dart test/trash_test.dart test/home_dashboard_test.dart test/interface_redesign_test.dart test/flashcards_test.dart test/library_navigation_test.dart test/live_note_cover_test.dart test/new_notebook_wizard_test.dart test/gn_pen_settings_test.dart test/note_search_test.dart test/editor_notebook_spec_test.dart test/packaged_paper_preview_test.dart test/cover_designs_test.dart
       - name: Build signed ARM64 APK
         run: |
           flutter build apk --release --target-platform android-arm64 --dart-define=UPDATE_CHECK=false
-          cp build/app/outputs/flutter-apk/app-release.apk Noteva-1.37.0-arm64.apk
-          sha256sum Noteva-1.37.0-arm64.apk
+          cp build/app/outputs/flutter-apk/app-release.apk Noteva-1.37.1-arm64.apk
+          sha256sum Noteva-1.37.1-arm64.apk
       - uses: actions/upload-artifact@v7
         with:
-          name: Noteva-1.37.0-arm64
-          path: Noteva-1.37.0-arm64.apk
+          name: Noteva-1.37.1-arm64
+          path: Noteva-1.37.1-arm64.apk
           if-no-files-found: error
           retention-days: 7

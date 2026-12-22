@@ -3,7 +3,9 @@ import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:perfect_freehand/perfect_freehand.dart';
+import 'package:saber/data/flavor_config.dart';
 import 'package:saber/data/tools/pen_feel.dart';
+import 'package:saber/data/tools/stylus_profile.dart';
 import 'package:saber/data/tools/pressure_curve.dart';
 
 /// The thickness of a straight line drawn with one raw [pressure].
@@ -23,7 +25,22 @@ double _thickness(PenKind kind, double sensitivity, double pressure) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  FlavorConfig.setup();
   setUp(() => PenFeel.curve = PressureCurve.standard);
+
+  test(
+    'smooths jitter but responds immediately to a large pressure change',
+    () {
+      final model = StylusProfile.model;
+      addTearDown(() => StylusProfile.model = model);
+      StylusProfile.model = 'matepad 11.5';
+      expect(PenFeel.smoothPressure(0.52, 0.50), closeTo(0.5124, 1e-9));
+      expect(PenFeel.smoothPressure(1, 0.40), 1);
+      expect(PenFeel.smoothPressure(0, 0.60), 0);
+      expect(PenFeel.smoothPressure(1, 0.40, creative: true), lessThan(1));
+    },
+  );
 
   test('pressure follows the curve in use', () {
     expect(PenFeel.pressure(0), 0);
@@ -37,7 +54,10 @@ void main() {
 
   test('the calligraphy nib is thin along its edge and thick across it', () {
     // Up to the right: along the nib.
-    expect(PenFeel.nibPressure(const Offset(1, -1).direction), closeTo(0, 1e-9));
+    expect(
+      PenFeel.nibPressure(const Offset(1, -1).direction),
+      closeTo(0, 1e-9),
+    );
     // Down to the right: across it.
     expect(PenFeel.nibPressure(const Offset(1, 1).direction), closeTo(1, 1e-9));
     // The same line drawn the other way is as thick.
