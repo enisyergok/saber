@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:saber/components/home/noteva_section.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:saber/components/home/library_glyph.dart';
 import 'package:saber/components/home/library_screen.dart';
-import 'package:material_symbols_icons/symbols.dart';
 import 'package:saber/data/defter_strings.dart';
 import 'package:saber/data/file_manager/file_manager.dart';
 import 'package:saber/pages/editor/editor.dart';
@@ -9,7 +10,8 @@ import 'package:saber/pages/editor/editor.dart';
 /// Lists the notes that were deleted and lets the person restore them or
 /// delete them for good.
 class TrashPage extends StatefulWidget {
-  const TrashPage({super.key});
+  const TrashPage({super.key, this.load = FileManager.listTrash});
+  final Future<List<String>> Function() load;
 
   @override
   State<TrashPage> createState() => _TrashPageState();
@@ -37,7 +39,7 @@ class _TrashPageState extends State<TrashPage> {
   }
 
   Future<void> _reload() async {
-    final notes = await FileManager.listTrash();
+    final notes = await widget.load();
     if (mounted) setState(() => _notes = notes);
   }
 
@@ -47,6 +49,30 @@ class _TrashPageState extends State<TrashPage> {
   }
 
   Future<void> _deleteForever(String trashedPath) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: Text(DefterStrings.deleteForever),
+        content: Text(
+          '${TrashPage.displayName(trashedPath)}\n\nBu işlem geri alınamaz.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(MaterialLocalizations.of(dialog).cancelButtonLabel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialog).colorScheme.error,
+            ),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(DefterStrings.deleteForever),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     await FileManager.deleteFile(trashedPath);
     await _reload();
   }
@@ -89,7 +115,10 @@ class _TrashPageState extends State<TrashPage> {
       ],
       child: switch (notes) {
         null => const Center(child: CircularProgressIndicator()),
-        [] => Center(child: Text(DefterStrings.trashEmpty)),
+        [] => LibraryPlaceholder(
+          Icons.delete_outline_rounded,
+          DefterStrings.trashEmpty,
+        ),
         _ => ListView.builder(
           itemCount: notes.length,
           itemBuilder: (context, index) {

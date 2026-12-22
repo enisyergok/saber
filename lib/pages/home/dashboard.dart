@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:saber/components/home/library_trash.dart';
 import 'package:saber/components/home/noteva_library.dart';
 import 'package:saber/components/home/saved_note_cover.dart';
 import 'package:saber/components/home/favorite_note_button.dart';
@@ -274,6 +275,8 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   Widget build(BuildContext context) {
     return NotevaLibrary(
+      onDelete: (docs) => trashNotebooks(context, docs, _load),
+      onTrash: () => openLibraryTrash(context, _load),
       loading: _data == null,
       documents: _data?.libraryDocuments ?? const [],
       onOpen: (doc) => doc.folder

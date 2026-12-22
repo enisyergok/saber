@@ -10,6 +10,8 @@ import 'package:saber/components/home/delete_note_button.dart';
 import 'package:saber/components/home/library_header.dart';
 import 'package:saber/components/home/library_screen.dart';
 import 'package:saber/components/home/library_sidebar.dart';
+import 'package:saber/pages/editor/editor.dart';
+import 'package:saber/components/home/library_trash.dart';
 import 'package:saber/components/home/noteva_library.dart';
 import 'package:saber/components/home/saved_note_cover.dart';
 import 'package:saber/components/home/favorite_note_button.dart';
@@ -190,23 +192,28 @@ class _BrowsePageState extends State<BrowsePage> {
     final documents = [
       for (final folder in children?.directories ?? const <String>[])
         LibraryDocument(
-          id: p.join(currentPath, folder),
+          id: p.posix.join(currentPath, folder),
           title: folder,
           subtitle: 'Klasör',
           folder: true,
         ),
       for (final file in children?.files ?? const <String>[])
         LibraryDocument(
-          id: p.join(currentPath, file),
-          title: p.basenameWithoutExtension(file),
+          id: p.posix.join(currentPath, file),
+          title: file,
+          favorite: stows.favoriteFiles.value.contains(
+            p.posix.join(currentPath, file) + Editor.extension,
+          ),
           subtitle: 'Not',
           cover: SavedNoteCover(
-            notePath: p.join(currentPath, file).replaceAll('\\', '/'),
+            notePath: p.posix.join(currentPath, file).replaceAll('\\', '/'),
           ),
         ),
     ];
 
     return NotevaLibrary(
+      onDelete: (docs) => trashNotebooks(context, docs, findChildrenOfPath),
+      onTrash: () => openLibraryTrash(context, findChildrenOfPath),
       folderPath: currentPath,
       onParentFolder: () => onPathComponentTap(p.posix.dirname(currentPath)),
       loading: children == null,

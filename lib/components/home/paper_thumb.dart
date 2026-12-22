@@ -48,10 +48,17 @@ class PaperThumb extends StatelessWidget {
           color: selected ? colors.primary : colors.outlineVariant,
           width: selected ? 2.5 : 1,
         ),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(10),
+        boxShadow: [
+          BoxShadow(
+            color: colors.shadow.withValues(alpha: .12),
+            blurRadius: 9,
+            offset: const Offset(1, 4),
+          ),
+        ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(9),
         child: FittedBox(
           fit: BoxFit.fill,
           child: asset == null
@@ -72,12 +79,22 @@ class PaperThumb extends StatelessWidget {
           ? template.name
           : '${template.name}, ${template.metadataLabel}',
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(17),
         onTap: onTap,
         child: Opacity(
           opacity: onTap == null ? 0.58 : 1,
-          child: Padding(
-            padding: const EdgeInsets.all(4),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 190),
+            decoration: BoxDecoration(
+              color: selected
+                  ? colors.primaryContainer
+                  : colors.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(17),
+              border: Border.all(
+                color: selected ? colors.primary : colors.outlineVariant,
+              ),
+            ),
+            padding: const EdgeInsets.fromLTRB(9, 10, 9, 7),
             child: Column(
               children: [
                 // as large as the space allows, in the shape of the page
@@ -98,7 +115,9 @@ class PaperThumb extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
-                        fontWeight: selected ? FontWeight.w700 : null,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
                         color: selected ? colors.primary : colors.onSurface,
                       ),
                     ),
@@ -110,7 +129,7 @@ class PaperThumb extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 9,
+                          fontSize: 10,
                           color: selected
                               ? colors.primary
                               : colors.onSurfaceVariant,
@@ -156,7 +175,7 @@ class CoverThumb extends StatelessWidget {
       selected: selected,
       label: design?.name,
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(17),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(3),
@@ -169,10 +188,17 @@ class CoverThumb extends StatelessWidget {
                   color: selected ? colors.primary : colors.outlineVariant,
                   width: selected ? 3 : 1,
                 ),
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: [
+                  BoxShadow(
+                    color: colors.shadow.withValues(alpha: .12),
+                    blurRadius: 9,
+                    offset: const Offset(1, 4),
+                  ),
+                ],
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(10),
                 child: design == null
                     ? ColoredBox(
                         color: colors.surface,

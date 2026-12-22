@@ -207,12 +207,13 @@ class _NewNotebookWizardState extends State<NewNotebookWizard> {
   Widget _stepDot(ColorScheme colors, int index) {
     final current = index == _step;
     final done = index < _step;
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
       width: 26,
       height: 26,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        shape: BoxShape.circle,
+        borderRadius: BorderRadius.circular(9),
         color: current
             ? colors.primary
             : done
@@ -261,7 +262,7 @@ class _NewNotebookWizardState extends State<NewNotebookWizard> {
                   color: i == _step
                       ? colors.primary.withValues(alpha: 0.12)
                       : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(16),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: () => _goTo(i),
@@ -330,6 +331,7 @@ class _NewNotebookWizardState extends State<NewNotebookWizard> {
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
+                      avatar: _stepDot(colors, i),
                       label: Text(_stepNames[i]),
                       selected: _step == i,
                       showCheckmark: false,
@@ -339,7 +341,16 @@ class _NewNotebookWizardState extends State<NewNotebookWizard> {
               ],
             ),
           ),
-          const Divider(height: 1),
+          TweenAnimationBuilder<double>(
+            duration: const Duration(milliseconds: 250),
+            tween: Tween(end: (_step + 1) / NewNotebookWizard.stepCount),
+            builder: (_, progress, _) => LinearProgressIndicator(
+              value: progress,
+              color: colors.primary,
+              backgroundColor: colors.surfaceContainerHighest,
+              minHeight: 3,
+            ),
+          ),
         ],
       ),
     );
@@ -511,7 +522,7 @@ class _NewNotebookWizardState extends State<NewNotebookWizard> {
             ? colors.primary.withValues(alpha: 0.12)
             : colors.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(18),
           side: BorderSide(
             color: selected ? colors.primary : colors.outlineVariant,
             width: selected ? 2 : 1,

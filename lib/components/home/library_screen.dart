@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:saber/components/home/noteva_section.dart';
 import 'package:saber/components/home/library_glyph.dart';
 import 'package:saber/components/home/library_navigation.dart';
 import 'package:saber/components/home/library_sidebar.dart';
@@ -98,7 +99,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           ),
                         if (widget.showHeader)
                           SizedBox(
-                            height: 64,
+                            height: 54,
                             child: Row(
                               children: [
                                 if (shell == null &&
@@ -133,25 +134,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             ),
                           ),
                         if (widget.showHeader)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-                            child: Text(
-                              widget.title,
-                              style: const TextStyle(
-                                fontSize: 29,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -.7,
-                              ),
-                            ),
-                          ),
-                        if (widget.showHeader)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 14),
-                            child: Divider(
-                              height: 1,
-                              color: DefterDesign.gnDivider,
-                            ),
-                          ),
+                          NotevaSection(widget.title, switch (widget
+                              .destination) {
+                            LibraryDestination.favorites => Icons.star_rounded,
+                            LibraryDestination.flashcards =>
+                              Icons.style_rounded,
+                            LibraryDestination.search => Icons.search_rounded,
+                            LibraryDestination.templates =>
+                              Icons.dashboard_customize_rounded,
+                            LibraryDestination.shared => Icons.group_outlined,
+                            null => Icons.delete_outline_rounded,
+                            _ => Icons.menu_book_rounded,
+                          }),
                         if (widget.header != null) widget.header!,
                         Expanded(child: widget.child),
                       ],

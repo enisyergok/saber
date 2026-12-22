@@ -7,25 +7,27 @@ import 'package:saber/data/is_this_a_test.dart';
 
 /// Defter's look in one place: ink on paper.
 ///
-/// One deep ink blue carries the brand (the editor's bar, the main
+/// One deep jade carries the brand (the editor's bar, the main
 /// buttons, what is selected); everything around it is quiet, neutral
 /// paper. Corners come in three sizes, shadows in two, and everything
 /// that moves uses the same few durations and curves.
 abstract class DefterDesign {
   // Goodnotes release metadata and the reference captures point to a quiet
-  // neutral library, one blue action colour, and a pale blue selection wash.
+  // neutral library, one jade action colour, and a mint selection wash.
   // These tokens keep that geometry consistent without bundling proprietary
   // font or image assets from the reference application.
-  static const gnBlue = Color(0xFF4485BF);
-  static const gnSelectedSurface = Color(0xFFE2ECF8);
-  static const gnLibraryRail = Color(0xFFF6F6F6);
-  static const gnDivider = Color(0xFFE2E2E2);
-  static const gnText = Color(0xFF171717);
+  static const gnBlue = Color(0xFF125950);
+  static const gnSelectedSurface = Color(0xFFD9F0E8);
+  static const gnLibraryRail = Color(0xFFF1F7F4);
+  static const gnDivider = Color(0xFFD9E6E1);
+  static const gnText = Color(0xFF133733);
 
   /// Chrome shared by library pages, their menus and modal operations.
   static ThemeData libraryTheme(ThemeData inherited) {
     final colors = ColorScheme.fromSeed(seedColor: gnBlue).copyWith(
       primary: gnBlue,
+      onPrimary: Colors.white,
+      onPrimaryContainer: gnText,
       surface: Colors.white,
       onSurface: gnText,
       primaryContainer: gnSelectedSurface,
@@ -34,7 +36,7 @@ abstract class DefterDesign {
       outlineVariant: gnDivider,
     );
     const shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.all(Radius.circular(12)),
+      borderRadius: BorderRadius.all(Radius.circular(20)),
     );
     return inherited.copyWith(
       brightness: Brightness.light,
@@ -44,6 +46,31 @@ abstract class DefterDesign {
       dividerColor: gnDivider,
       splashFactory: NoSplash.splashFactory,
       iconTheme: const IconThemeData(color: gnBlue, size: 23),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: gnBlue,
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+          ),
+          minimumSize: const Size(44, 44),
+        ),
+      ),
+      chipTheme: inherited.chipTheme.copyWith(
+        backgroundColor: gnLibraryRail,
+        selectedColor: gnSelectedSurface,
+        side: const BorderSide(color: gnDivider),
+        labelStyle: const TextStyle(color: gnText, fontWeight: FontWeight.w600),
+        shape: const StadiumBorder(),
+      ),
+      cardTheme: const CardThemeData(
+        elevation: 0,
+        color: Colors.white,
+        shape: RoundedRectangleBorder(
+          side: BorderSide(color: gnDivider),
+          borderRadius: BorderRadius.all(Radius.circular(20)),
+        ),
+      ),
       textTheme: inherited.textTheme.apply(
         bodyColor: gnText,
         displayColor: gnText,
@@ -76,7 +103,7 @@ abstract class DefterDesign {
         fillColor: gnLibraryRail,
         contentPadding: const EdgeInsets.all(12),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide.none,
         ),
       ),
@@ -97,11 +124,11 @@ abstract class DefterDesign {
 
   // -- colour ---------------------------------------------------------------
 
-  /// The ink blue that is used when no accent colour was chosen.
-  static const ink = Color(0xFF2949AE);
+  /// The jade that is used when no accent colour was chosen.
+  static const ink = Color(0xFF125950);
 
   /// The colours of the whole app for [brightness], built around [accent]
-  /// (the ink blue if none is given). The surfaces are the same neutral
+  /// (the jade if none is given). The surfaces are the same neutral
   /// paper whatever the accent: only what is tinted changes.
   static ColorScheme colorScheme(Brightness brightness, {Color? accent}) {
     final light = brightness == Brightness.light;
@@ -117,7 +144,7 @@ abstract class DefterDesign {
     // darker shade that text needs (a yellow accent gives a pale yellow
     // row, not a khaki one), and as much of it as it takes to be seen: a
     // light colour needs more of itself than a deep one.
-    final paper = light ? Colors.white : const Color(0xFF111216);
+    final paper = light ? Colors.white : const Color(0xFF0D1919);
     final Color wash, faintWash;
     if (light) {
       final source = accent ?? primary;
@@ -201,38 +228,38 @@ abstract class DefterDesign {
   static ColorScheme withPaper(ColorScheme scheme) {
     final light = scheme.brightness == Brightness.light;
     return scheme.copyWith(
-      surface: light ? const Color(0xFFFFFFFF) : const Color(0xFF111216),
-      surfaceBright: light ? const Color(0xFFFFFFFF) : const Color(0xFF2C2F36),
+      surface: light ? const Color(0xFFFFFFFF) : const Color(0xFF0D1919),
+      surfaceBright: light ? const Color(0xFFFFFFFF) : const Color(0xFF243D39),
       surfaceDim: light ? const Color(0xFFE5E7EC) : const Color(0xFF0C0D10),
       surfaceContainerLowest: light
           ? const Color(0xFFFFFFFF)
           : const Color(0xFF0C0D10),
       surfaceContainerLow: light
-          ? const Color(0xFFF6F7F9)
-          : const Color(0xFF17181D),
+          ? const Color(0xFFF2F7F5)
+          : const Color(0xFF112120),
       surfaceContainer: light
-          ? const Color(0xFFF1F2F5)
-          : const Color(0xFF1B1D22),
+          ? const Color(0xFFEAF2EF)
+          : const Color(0xFF162927),
       surfaceContainerHigh: light
-          ? const Color(0xFFEBEDF1)
-          : const Color(0xFF23252B),
+          ? const Color(0xFFE3EEEA)
+          : const Color(0xFF1B3330),
       surfaceContainerHighest: light
-          ? const Color(0xFFE4E6EB)
-          : const Color(0xFF2C2F36),
-      onSurface: light ? const Color(0xFF15171C) : const Color(0xFFECEDF1),
+          ? const Color(0xFFDCEBE5)
+          : const Color(0xFF243D39),
+      onSurface: light ? const Color(0xFF142F2C) : const Color(0xFFECEDF1),
       onSurfaceVariant: light
-          ? const Color(0xFF596070)
+          ? const Color(0xFF506961)
           : const Color(0xFFA7ACB7),
       outline: light ? const Color(0xFFB4B9C5) : const Color(0xFF5B606B),
-      outlineVariant: light ? const Color(0xFFE1E3E9) : const Color(0xFF2E3138),
+      outlineVariant: light ? const Color(0xFFD9E6E1) : const Color(0xFF2E3138),
       inverseSurface: light ? const Color(0xFF24262C) : const Color(0xFFECEDF1),
       onInverseSurface: light
           ? const Color(0xFFF3F4F7)
-          : const Color(0xFF15171C),
+          : const Color(0xFF142F2C),
       // No colour wash over raised surfaces: height is shown by shadow.
       surfaceTint: Colors.transparent,
-      shadow: const Color(0xFF0B1226),
-      scrim: const Color(0xFF0B1226),
+      shadow: const Color(0xFF062C29),
+      scrim: const Color(0xFF062C29),
     );
   }
 
@@ -272,13 +299,13 @@ abstract class DefterDesign {
   // -- shape ----------------------------------------------------------------
 
   /// Buttons, fields, chips, menu rows.
-  static const radiusControl = 10.0;
+  static const radiusControl = 15.0;
 
   /// Cards and tiles.
-  static const radiusCard = 14.0;
+  static const radiusCard = 20.0;
 
   /// Dialogs, sheets and floating panels.
-  static const radiusSheet = 20.0;
+  static const radiusSheet = 26.0;
 
   static const controlShape = RoundedRectangleBorder(
     borderRadius: BorderRadius.all(Radius.circular(radiusControl)),
@@ -296,7 +323,7 @@ abstract class DefterDesign {
   /// tool button rather than a generic Material action. This is the same
   /// visual distinction used by the canvas/toolbox resources we extracted
   /// from Notewise.
-  static const radiusTool = 10.0;
+  static const radiusTool = 15.0;
   static const toolButtonSize = 40.0;
   static const toolButtonShape = RoundedRectangleBorder(
     borderRadius: BorderRadius.all(Radius.circular(radiusTool)),

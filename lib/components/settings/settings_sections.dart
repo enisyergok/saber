@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:saber/components/home/noteva_section.dart';
 import 'package:saber/components/settings/settings_subtitle.dart';
 import 'package:saber/components/theming/defter_design.dart';
 
@@ -39,18 +40,23 @@ class _SettingsSectionsState extends State<SettingsSections> {
     Widget group(int index) => Padding(
       padding: const EdgeInsets.only(bottom: 24),
       child: Material(
-        color: colors.surfaceContainerLow,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        color: colors.surface,
+        shape: RoundedRectangleBorder(
+          side: BorderSide(color: colors.outlineVariant),
+          borderRadius: BorderRadius.circular(21),
+        ),
         clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
               child: Text(
                 headings[index],
-                style: TextTheme.of(context).titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w700),
+                style: TextTheme.of(context).titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: colors.primary,
+                ),
               ),
             ),
             for (var i = 0; i < groups[index].length; i++) ...[
@@ -68,25 +74,12 @@ class _SettingsSectionsState extends State<SettingsSections> {
           color: colors.surface,
           child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(28, 22, 28, 16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        widget.title,
-                        style: const TextStyle(
-                          fontSize: 29,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.7,
-                        ),
-                      ),
-                    ),
-                    ...widget.actions,
-                  ],
-                ),
+              const SizedBox(height: 12),
+              NotevaSection(
+                widget.title,
+                Icons.tune_rounded,
+                actions: widget.actions,
               ),
-              const Divider(height: 1),
               Expanded(
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -117,8 +110,8 @@ class _SettingsSectionsState extends State<SettingsSections> {
                                       size: 18,
                                     ),
                                     selected: _selected == i,
-                                    selectedTileColor: const Color(0xffe2ecf8),
-                                    selectedColor: const Color(0xff4485bf),
+                                    selectedTileColor: colors.primaryContainer,
+                                    selectedColor: colors.primary,
                                     onTap: () => setState(() => _selected = i),
                                   ),
                                 ),

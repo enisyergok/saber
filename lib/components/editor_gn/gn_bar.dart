@@ -144,7 +144,7 @@ class GnEditorBar extends StatelessWidget {
           Expanded(
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.symmetric(vertical: 4),
               itemCount: shown.length,
               separatorBuilder: (_, _) => const SizedBox(width: 4),
               itemBuilder: (context, index) {
@@ -300,7 +300,13 @@ class GnEditorBar extends StatelessWidget {
       );
     }
 
-    return SizedBox(
+    return Container(
+      decoration: BoxDecoration(
+        color: palette.header,
+        border: Border(
+          bottom: BorderSide(color: ColorScheme.of(context).outlineVariant),
+        ),
+      ),
       height: toolRowHeight,
       child: Row(
         children: [
@@ -344,7 +350,10 @@ class GnEditorBar extends StatelessWidget {
                             },
                     ),
                     toolButton(
-                      icon: const CatalogIcon('pencil.svg', preserveColors: true),
+                      icon: const CatalogIcon(
+                        'pencil.svg',
+                        preserveColors: true,
+                      ),
                       tooltip: t.editor.pens.pencil,
                       selected: actions.isPencil,
                       onPressed: readOnly
@@ -358,7 +367,10 @@ class GnEditorBar extends StatelessWidget {
                             },
                     ),
                     toolButton(
-                      icon: const CatalogIcon('highlighter.svg', preserveColors: true),
+                      icon: const CatalogIcon(
+                        'highlighter.svg',
+                        preserveColors: true,
+                      ),
                       tooltip: t.editor.pens.highlighter,
                       selected: actions.isHighlighter,
                       onPressed: readOnly
@@ -484,11 +496,16 @@ class _ToolButton extends StatelessWidget {
           disabledForegroundColor: palette.onHeader.withValues(alpha: 0.4),
           backgroundColor: selected ? palette.selectedTool : Colors.transparent,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(16),
           ),
           minimumSize: const Size(44, 44),
         ),
-        icon: icon,
+        icon: AnimatedScale(
+          scale: selected ? 1.10 : 1,
+          duration: const Duration(milliseconds: 170),
+          curve: Curves.easeOutCubic,
+          child: icon,
+        ),
       ),
     );
   }
@@ -519,8 +536,8 @@ class _Tab extends StatelessWidget {
       fontSize: 14,
     );
     return Material(
-      color: selected ? palette.activeTab : Colors.transparent,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
+      color: selected ? palette.selectedTool : Colors.transparent,
+      borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap ?? onRename,
@@ -529,8 +546,16 @@ class _Tab extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (selected) ...[
+                Icon(
+                  Icons.menu_book_rounded,
+                  size: 17,
+                  color: palette.onHeader,
+                ),
+                const SizedBox(width: 8),
+              ],
               ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 200),
+                constraints: const BoxConstraints(maxWidth: 180),
                 child: Text(
                   name,
                   maxLines: 1,

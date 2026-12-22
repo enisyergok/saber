@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:saber/components/home/noteva_section.dart';
 import 'package:go_router/go_router.dart';
 import 'package:saber/components/home/library_glyph.dart';
 import 'package:saber/components/home/library_screen.dart';
@@ -38,15 +39,26 @@ class FavoritesPage extends StatelessWidget {
               withoutExtension(path),
           ];
           if (favorites.isEmpty) {
-            return Center(child: Text(DefterStrings.noFavorites));
+            return LibraryPlaceholder(
+              Icons.star_outline_rounded,
+              DefterStrings.noFavorites,
+            );
           }
           return ListView.builder(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             itemCount: favorites.length,
             itemBuilder: (context, i) {
               final path = favorites[i];
               final slash = path.lastIndexOf('/');
               final folder = path.substring(0, slash);
               return ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(17),
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
                 leading: const LibraryGlyph(
                   Icons.description_outlined,
                   color: DefterDesign.gnBlue,
@@ -57,7 +69,7 @@ class FavoritesPage extends StatelessWidget {
                   tooltip: DefterStrings.removeFromFavorites,
                   icon: const LibraryGlyph(
                     Icons.star,
-                    color: DefterDesign.gnBlue,
+                    color: const Color(0xffb77e24),
                   ),
                   onPressed: () {
                     stows.favoriteFiles.value.remove(

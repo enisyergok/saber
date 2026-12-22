@@ -449,7 +449,7 @@ class FileManager {
         if (entity is File)
           if (entity.path.endsWith(Editor.extension) ||
               entity.path.endsWith(Editor.extensionOldJson))
-            entity.path.substring(documentsDirectory.length),
+            entity.path.substring(documentsDirectory.length).replaceAll('\\', '/'),
     ];
     for (final note in notes) {
       await moveToTrash(note);

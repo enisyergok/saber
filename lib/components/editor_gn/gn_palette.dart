@@ -38,7 +38,7 @@ class GnPalette {
     }
     // Keep document chrome quiet and let the active tool carry the accent.
     // Noteva uses the same neutral paper surfaces in the library and editor;
-    // the blue brand appears only in selection and primary actions.
+    // the jade brand appears only in selection and primary actions.
     final header = colors.brightness == Brightness.light
         ? Colors.white
         : colors.surfaceContainerHigh;
@@ -51,10 +51,10 @@ class GnPalette {
           ? DefterDesign.gnLibraryRail
           : colors.surface,
       selectedTool: colors.brightness == Brightness.light
-          ? const Color(0xffe2ecf8)
+          ? DefterDesign.gnSelectedSurface
           : colors.primaryContainer,
       selectedToolForeground: colors.brightness == Brightness.light
-          ? const Color(0xff4485bf)
+          ? DefterDesign.gnBlue
           : colors.onPrimaryContainer,
     );
   }

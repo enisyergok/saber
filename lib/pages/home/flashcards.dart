@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:saber/components/home/noteva_section.dart';
 import 'package:saber/components/home/library_screen.dart';
 import 'package:saber/components/home/library_sidebar.dart';
 import 'package:saber/data/defter_strings.dart';
@@ -83,7 +84,7 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
         IconButton(
           tooltip: DefterStrings.flashcardsAdd,
           onPressed: _loading ? null : _addCard,
-          icon: const Icon(Icons.add, color: Color(0xff4485bf)),
+          icon: const Icon(Icons.add, color: Color(0xff125950)),
         ),
       ],
       child: _loading
@@ -104,7 +105,10 @@ class _FlashcardsPageState extends State<FlashcardsPage> {
                   if (_cards.isEmpty)
                     SizedBox(
                       height: 220,
-                      child: Center(child: Text(DefterStrings.flashcardsEmpty)),
+                      child: LibraryPlaceholder(
+                        Icons.style_outlined,
+                        DefterStrings.flashcardsEmpty,
+                      ),
                     )
                   else ...[
                     if (_dueCards.isNotEmpty)
@@ -137,18 +141,25 @@ class _Summary extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(
     elevation: 0,
-    color: const Color(0xffeef4fb),
+    color: const Color(0xffe6f5ef),
     child: Padding(
       padding: const EdgeInsets.all(18),
       child: Row(
         children: [
-          const Icon(Icons.style_outlined, color: Color(0xff4485bf), size: 30),
+          const Icon(Icons.style_outlined, color: Color(0xff125950), size: 30),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${DefterStrings.flashcardsDue}: $due'),
+                Text(
+                  '${DefterStrings.flashcardsDue}: $due',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xff125950),
+                  ),
+                ),
                 const SizedBox(height: 4),
                 Text('${DefterStrings.flashcardsAll}: $total'),
               ],
@@ -190,7 +201,7 @@ class _CardTile extends StatelessWidget {
     elevation: 0,
     margin: const EdgeInsets.only(bottom: 8),
     shape: RoundedRectangleBorder(
-      side: const BorderSide(color: Color(0xffe1e5ea)),
+      side: const BorderSide(color: Color(0xffd9e6e1)),
       borderRadius: BorderRadius.circular(10),
     ),
     child: ListTile(

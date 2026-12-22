@@ -168,7 +168,7 @@ void main() {
     for (final (screen, page) in <(String, Widget)>[
       ('favorites', const FavoritesPage()),
       ('search', const SearchPage(refreshIndex: false)),
-      ('trash', const TrashPage()),
+      ('trash', TrashPage(load: () async => const [])),
     ]) {
       testWidgets('$screen $name retains library navigation and fits', (
         tester,

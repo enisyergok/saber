@@ -46,7 +46,7 @@ class LibrarySidebar extends StatelessWidget {
     return SizedBox(
       width: width,
       child: ColoredBox(
-        color: DefterDesign.gnLibraryRail,
+        color: const Color(0xff0b3035),
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
@@ -59,20 +59,20 @@ class LibrarySidebar extends StatelessWidget {
                   onPressed: onHide,
                   icon: const LibraryGlyph(
                     Icons.space_dashboard_outlined,
-                    color: DefterDesign.gnBlue,
+                    color: const Color(0xffe9c98b),
                   ),
                 ),
               ),
             ),
             const Padding(
-              padding: EdgeInsets.fromLTRB(20, 10, 14, 5),
+              padding: EdgeInsets.fromLTRB(22, 12, 14, 24),
               child: Text(
                 'Noteva',
                 style: TextStyle(
                   fontSize: 29,
-                  fontWeight: FontWeight.w400,
+                  fontWeight: FontWeight.w800,
                   letterSpacing: -1,
-                  color: DefterDesign.gnText,
+                  color: Colors.white,
                 ),
               ),
             ),
@@ -81,24 +81,29 @@ class LibrarySidebar extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 child: Material(
                   color: selected == destination
-                      ? DefterDesign.gnSelectedSurface
+                      ? const Color(0xff21665d)
                       : Colors.transparent,
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: BorderRadius.circular(16),
                   child: ListTile(
                     key: ValueKey('library-nav-$label'),
-                    minTileHeight: 41,
+                    minTileHeight: 50,
                     contentPadding: const EdgeInsets.symmetric(horizontal: 9),
                     horizontalTitleGap: 10,
                     leading: LibraryGlyph(
                       icon,
                       size: 22,
-                      color: DefterDesign.gnText,
+                      color: selected == destination
+                          ? const Color(0xfff2cf91)
+                          : Colors.white70,
                     ),
                     title: Text(
                       label,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        color: DefterDesign.gnText,
+                      style: TextStyle(
+                        fontWeight: selected == destination
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        fontSize: 15,
+                        color: Colors.white,
                       ),
                     ),
                     onTap: () => onSelected(destination),

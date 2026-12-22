@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:saber/components/home/noteva_section.dart';
 import 'package:go_router/go_router.dart';
 import 'package:saber/components/home/library_glyph.dart';
 import 'package:saber/components/home/library_screen.dart';
@@ -100,6 +101,17 @@ class _SearchPageState extends State<SearchPage> {
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
                 hintText: DefterStrings.searchHint,
+                suffixIcon: hasQuery
+                    ? IconButton(
+                        tooltip: MaterialLocalizations.of(context)
+                            .deleteButtonTooltip,
+                        onPressed: () {
+                          _controller.clear();
+                          _onChanged('');
+                        },
+                        icon: const Icon(Icons.close_rounded),
+                      )
+                    : null,
                 prefixIcon: Padding(
                   padding: const EdgeInsets.all(12),
                   child: const LibraryGlyph(Icons.search),
@@ -112,16 +124,16 @@ class _SearchPageState extends State<SearchPage> {
         ],
       ),
       child: _results.isEmpty
-          ? Center(
-              child: Text(
-                !hasQuery
-                    ? ''
-                    : _indexing
-                    ? DefterStrings.searchIndexing
-                    : DefterStrings.searchNoResults,
-              ),
+          ? LibraryPlaceholder(
+              Icons.manage_search_rounded,
+              !hasQuery
+                  ? DefterStrings.searchHint
+                  : _indexing
+                  ? DefterStrings.searchIndexing
+                  : DefterStrings.searchNoResults,
             )
           : ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               itemCount: _results.length,
               itemBuilder: (context, i) {
                 final result = _results[i];

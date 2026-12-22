@@ -23,7 +23,7 @@ class TemplateGalleryPage extends StatefulWidget {
 }
 
 class _TemplateGalleryPageState extends State<TemplateGalleryPage> {
-  static const goodnotesBlue = Color(0xff4485bf);
+  static const selectedInk = Color(0xff125950);
   late PaperGroup? _group = widget.group;
   PaperTopic? _topic;
 
@@ -41,6 +41,11 @@ class _TemplateGalleryPageState extends State<TemplateGalleryPage> {
       padding: const EdgeInsets.only(right: 6),
       child: ChoiceChip(
         label: Text(label),
+        selectedColor: selectedInk,
+        labelStyle: TextStyle(
+          fontWeight: FontWeight.w600,
+          color: selected ? Colors.white : const Color(0xff143632),
+        ),
         selected: selected,
         showCheckmark: false,
         onSelected: (_) => onTap(),
@@ -87,10 +92,10 @@ class _TemplateGalleryPageState extends State<TemplateGalleryPage> {
                           ListTile(
                             title: Text(group?.label ?? DefterStrings.groupAll),
                             selected: _group == group,
-                            selectedTileColor: const Color(0xffe2ecf8),
-                            selectedColor: goodnotesBlue,
+                            selectedTileColor: const Color(0xffd9f0e8),
+                            selectedColor: selectedInk,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(16),
                             ),
                             onTap: () => setState(() {
                               _group = group;

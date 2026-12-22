@@ -6,9 +6,15 @@ import 'package:flutter/material.dart';
 /// Reloads the saved preview on writes, including while the editor covers it.
 /// Reading bytes avoids FileImage's path-only cache retaining the old cover.
 class LiveNoteCover extends StatefulWidget {
-  const LiveNoteCover({super.key, required this.load, required this.changes});
+  const LiveNoteCover({
+    super.key,
+    required this.load,
+    this.placeholder,
+    required this.changes,
+  });
 
   final Future<Uint8List?> Function() load;
+  final Widget? placeholder;
   final Stream<void> changes;
 
   @override
@@ -54,7 +60,7 @@ class _LiveNoteCoverState extends State<LiveNoteCover> {
   Widget build(BuildContext context) {
     final bytes = _bytes;
     return bytes == null
-        ? const Icon(Icons.description_outlined)
+        ? widget.placeholder ?? const Icon(Icons.description_outlined)
         : Image.memory(
             bytes,
             fit: BoxFit.contain,
