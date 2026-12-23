@@ -22,6 +22,22 @@ class NaturalInkTest {
         }
     }
 
+    @Test fun smallSidewaysNoiseDoesNotChangeForwardSpeedOrRoundTurns() {
+        val side = NaturalInk.lateralCorrection(4f, 0f, 4f, 0.2f)
+        assertEquals(0.10222f, 0.2f - 4f * side, 0.0001f)
+        assertEquals(0f, NaturalInk.lateralCorrection(4f, 0f, 0f, 4f), 0f)
+        assertEquals(0f, NaturalInk.lateralCorrection(4f, 0f, -4f, 0.1f), 0f)
+        assertEquals(0f, NaturalInk.lateralCorrection(0f, 0f, 4f, 0.1f), 0f)
+        assertEquals(0f, NaturalInk.lateralCorrection(4f, 0f, 4f, 1f), 0f)
+    }
+
+    @Test fun narrowPressureBandIsNormalizedBeforeInterpolation() {
+        assertEquals(0.5f, NaturalInk.normalize(0.82f, 0.72f, 0.2f), 0.0001f)
+        assertEquals(0f, NaturalInk.normalize(0.6f, 0.72f, 0.2f), 0f)
+        assertEquals(1f, NaturalInk.normalize(1f, 0.72f, 0.2f), 0f)
+        assertEquals(0.404495f, NaturalInk.pressure(0.4f, 0.41f, 0.62f), 0.00001f)
+    }
+
     @Test fun pressureMatchesDartAndLeavesTapsVisible() {
         assertEquals(0.4124f, NaturalInk.pressure(0.4f, 0.42f, 0.62f), 0.0001f)
         assertEquals(0.9f, NaturalInk.pressure(0.4f, 0.9f, 0.62f), 0.0001f)

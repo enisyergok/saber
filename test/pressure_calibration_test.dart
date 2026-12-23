@@ -41,6 +41,19 @@ void main() {
     expect(PressureCalibration.map(0.98), 0.98);
   });
 
+  test('cached bounds follow the history window and reset', () {
+    learn(0.1, 0.4, strokes: PressureCalibration.historyLength);
+    expect(PressureCalibration.stretches, isTrue);
+    for (var i = 0; i < 1000; i++) {
+      expect(PressureCalibration.map(0.25), closeTo(0.5, 1e-9));
+    }
+    learn(0.65, 0.85, strokes: PressureCalibration.historyLength);
+    expect(PressureCalibration.map(0.75), closeTo(0.5, 1e-9));
+    PressureCalibration.reset();
+    expect(PressureCalibration.stretches, isFalse);
+    expect(PressureCalibration.map(0.75), 0.75);
+  });
+
   test('short strokes are ignored', () {
     for (var i = 0; i < 10; i++) {
       PressureCalibration.addStroke(0.9, 1.0, 3);

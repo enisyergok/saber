@@ -185,6 +185,7 @@ class Pen extends Tool {
   }
 
   double? _pixelsPerUnit;
+  Offset _step = Offset.zero;
 
   bool get naturalWriting =>
       stows.naturalInk.value &&
@@ -215,6 +216,7 @@ class Pen extends Tool {
     _lastSampleAt = at;
     _previousSample = position;
     _stableSamples = 0;
+    _step = Offset.zero;
     _pixelsPerUnit =
         naturalWriting &&
             stylusPixelsPerUnit != null &&
@@ -323,11 +325,20 @@ class Pen extends Tool {
     if (natural) {
       if (stroke!.length > 0) {
         final delta = position - _previousSample;
-        final response = PenFeel.steadyResponse(
-          delta.distance * _pixelsPerUnit!,
-        );
+        final scale = _pixelsPerUnit!;
+        final response = PenFeel.steadyResponse(delta.distance * scale);
         if (response == 0) return;
-        position = _previousSample + delta * response;
+        final side = PenFeel.lateralCorrection(
+          _step.dx * scale,
+          _step.dy * scale,
+          delta.dx * scale,
+          delta.dy * scale,
+        );
+        _step = Offset(
+          delta.dx * response + _step.dy * side,
+          delta.dy * response - _step.dx * side,
+        );
+        position = _previousSample + _step;
       }
       _previousSample = position;
     } else {
@@ -379,6 +390,7 @@ class Pen extends Tool {
         pressure,
         _smoothedPressure,
         creative: creativeBrush,
+        natural: natural,
       );
       _smoothedPressure = pressure;
     }

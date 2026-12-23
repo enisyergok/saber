@@ -91,6 +91,8 @@ class MainActivity: FlutterActivity() {
             right = number("right"),
             bottom = number("bottom"),
             naturalInk = map["naturalInk"] == true,
+            pressureLow = number("pressureLow"),
+            pressureSpan = number("pressureSpan"),
             pressureResponse = number("pressureResponse").coerceIn(0f, 1f),
             predict = map["predict"] == true && map["naturalInk"] != true,
             predictionPointLimit = (map["predictionPointLimit"] as? Number)?.toInt() ?: 0,
@@ -167,6 +169,29 @@ class MainActivity: FlutterActivity() {
     /// late). Only a hint: the system may ignore it, and without it
     /// everything works as before.
     private var hintSession: PerformanceHintManager.Session? = null
+    private val penHandler = Handler(Looper.getMainLooper())
+    private val releaseHint = Runnable { stopPenBoost() }
+    private var resumed = false
+    private var threadGeneration = 0
+    private var hintThreads = intArrayOf(Process.myPid())
+
+    // Never walk /proc on the UI thread or at pen-down. A short first
+    // stroke can use just the UI thread while the renderer is starting.
+    private fun prepareHintThreads() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val generation = ++threadGeneration
+        Thread({
+            val ids = drawingThreads()
+            penHandler.post {
+                if (resumed && generation == threadGeneration) hintThreads = ids
+            }
+        }, "noteva-hint-lookup").start()
+    }
+
+    private fun releaseHintSoon() {
+        penHandler.removeCallbacks(releaseHint)
+        if (hintSession != null) penHandler.postDelayed(releaseHint, 350)
+    }
 
     private fun drawingThreads(): IntArray {
         val ids = mutableListOf(Process.myPid())
@@ -187,11 +212,12 @@ class MainActivity: FlutterActivity() {
     }
 
     private fun startPenBoost(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        if (!resumed || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        penHandler.removeCallbacks(releaseHint)
+        if (hintSession != null) return true
         return try {
-            hintSession?.close()
             val manager = getSystemService(PerformanceHintManager::class.java)
-            hintSession = manager?.createHintSession(drawingThreads(), 6_000_000L)
+            hintSession = manager?.createHintSession(hintThreads, 6_000_000L)
             hintSession != null
         } catch (_: Throwable) {
             hintSession = null
@@ -228,6 +254,12 @@ class MainActivity: FlutterActivity() {
     }
 
     override fun onPause() {
+        resumed = false
+        threadGeneration++
+        penHandler.removeCallbacks(releaseHint)
+        penHandler.removeCallbacks(recheckRate)
+        stopPenBoost()
+        hintThreads = intArrayOf(Process.myPid())
         // Leave the screen as the user set it for every other app.
         setWindowBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
         super.onPause()
@@ -235,11 +267,14 @@ class MainActivity: FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
+        prepareHintThreads()
         setWindowBrightness(desiredBrightness)
         // Some devices drop back to a slower mode when the app comes back.
         requestHighestRefreshRate()
         // The drawing surface may not exist yet right after starting.
-        Handler(Looper.getMainLooper()).postDelayed({ requestHighestRefreshRate() }, 800)
+        penHandler.removeCallbacks(recheckRate)
+        penHandler.postDelayed(recheckRate, 1200)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -308,7 +343,7 @@ class MainActivity: FlutterActivity() {
                         result.success(null)
                     }
                     "stop" -> {
-                        stopPenBoost()
+                        releaseHintSoon()
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -502,7 +537,16 @@ class MainActivity: FlutterActivity() {
     /// makes the pen trail further behind. Ask for the fastest mode that
     /// keeps the screen's current resolution, both through the window and
     /// through the drawing surface.
-    private fun requestHighestRefreshRate() {
+    // preferredDisplayModeId overrides preferredRefreshRate. If the system
+    // retained a slower mode, try a rate-only window vote once per resume.
+    private var rateOnlyDisplay = -1
+    private val recheckRate = Runnable {
+        if (resumed) requestHighestRefreshRate(checkActive = true)
+    }
+
+    private fun requestHighestRefreshRate() = requestHighestRefreshRate(checkActive = false)
+
+    private fun requestHighestRefreshRate(checkActive: Boolean) {
         try {
             val display = currentDisplay() ?: return
             val current = display.mode
@@ -513,13 +557,21 @@ class MainActivity: FlutterActivity() {
                 }
                 .maxByOrNull { it.refreshRate } ?: return
             val params = window.attributes
-            params.preferredDisplayModeId = best.modeId
-            params.preferredRefreshRate = best.refreshRate
-            window.attributes = params
+            if (checkActive && params.preferredDisplayModeId == best.modeId &&
+                current.refreshRate < best.refreshRate * 0.9f) {
+                rateOnlyDisplay = display.displayId
+            }
+            val targetMode = if (rateOnlyDisplay == display.displayId) 0 else best.modeId
+            if (params.preferredDisplayModeId != targetMode || params.preferredRefreshRate != best.refreshRate) {
+                params.preferredDisplayModeId = targetMode
+                params.preferredRefreshRate = best.refreshRate
+                window.attributes = params
+            }
 
             val surface = applySurfaceFrameRate(best.refreshRate)
             val views = applyViewFrameRate(best.refreshRate)
-            requestNote = "asked mode ${best.modeId} (${Math.round(best.refreshRate)} Hz), surface: $surface, views: $views"
+            val strategy = if (targetMode == 0) "rate only" else "mode $targetMode"
+            requestNote = "asked $strategy (${Math.round(best.refreshRate)} Hz), surface: $surface, views: $views"
         } catch (e: Exception) {
             // Keep the system's choice if this isn't possible.
             requestNote = "request failed: ${e.javaClass.simpleName}"

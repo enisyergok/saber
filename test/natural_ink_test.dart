@@ -58,6 +58,39 @@ void main() {
     }
   });
 
+  test('lateral noise is reduced without leading a straight line or softening a turn', () {
+    for (final scale in [0.5, 1.0, 3.0]) {
+      final pen = start(scale: scale);
+      pen.onDragUpdate(Offset(10 + 4 / scale, 10), 0.4);
+      pen.onDragUpdate(Offset(10 + 8 / scale, 10 + 0.2 / scale), 0.4);
+      final p = Pen.currentStroke!.pointOffsets.last;
+      expect((p.dx - 10) * scale, closeTo(8, 0.00001));
+      expect((p.dy - 10) * scale, closeTo(0.10222, 0.0001));
+      final turn = p + Offset(0, 5 / scale);
+      pen.onDragUpdate(turn, 0.4);
+      expect(pen.onDragEnd()!.pointOffsets.last, turn);
+    }
+  });
+
+  test(
+    'small pressure changes settle gently but larger changes are immediate',
+    () {
+      stows.huaweiPenMode.value = true;
+      try {
+        expect(
+          PenFeel.smoothPressure(0.41, 0.4, natural: true),
+          closeTo(0.404495, 0.00001),
+        );
+        expect(
+          PenFeel.smoothPressure(0.9, 0.4, natural: true),
+          closeTo(0.9, 0.00001),
+        );
+      } finally {
+        stows.huaweiPenMode.value = false;
+      }
+    },
+  );
+
   for (final ball in [false, true]) {
     test('same live, lifted and reopened curve for ballpoint=$ball', () {
       final pen = start(ball: ball);

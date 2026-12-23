@@ -2671,16 +2671,13 @@ class EditorState extends State<Editor> {
     // The pressure each raw pressure becomes, as the pen works it out.
     final curve = PressureCurve.parse(stows.pressureCurve.value);
     final flat = stows.pressureAuto.value && PressureCalibration.isFlat;
+    final stretch = stows.pressureAuto.value && PressureCalibration.stretches;
     final pressures = <double>[
       for (var i = 0; i < PenOverlay.pressureSteps; i++)
         if (!tool.pressureEnabled || flat)
           0.5
         else
-          curve.map(
-            stows.pressureAuto.value
-                ? PressureCalibration.map(i / (PenOverlay.pressureSteps - 1))
-                : i / (PenOverlay.pressureSteps - 1),
-          ),
+          curve.map(i / (PenOverlay.pressureSteps - 1)),
     ];
 
     final topLeft = area.localToGlobal(Offset.zero) * ratio;
@@ -2693,6 +2690,9 @@ class EditorState extends State<Editor> {
       'naturalInk': tool.naturalWriting,
       'pressureResponse': StylusProfile.pressureResponse,
       'taper': tool.naturalWriting ? 0.0 : taper * unit,
+      // Normalize before curve interpolation, just like the saved stroke.
+      'pressureLow': stretch ? PressureCalibration.low : 0.0,
+      'pressureSpan': stretch ? PressureCalibration.high - PressureCalibration.low : 1.0,
       'pressure': pressures,
       'left': topLeft.dx,
       'top': topLeft.dy,

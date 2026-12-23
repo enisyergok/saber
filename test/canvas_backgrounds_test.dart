@@ -4,6 +4,19 @@ import 'package:saber/components/canvas/_canvas_background_painter.dart';
 import 'package:sbn/canvas_background_pattern.dart';
 
 void main() {
+  test('paper is reused until a visual property changes', () {
+    CanvasBackgroundPainter paper(int thickness, {bool preview = false}) =>
+        CanvasBackgroundPainter(
+          invert: false,
+          backgroundColor: Colors.white,
+          lineHeight: 20,
+          lineThickness: thickness,
+          preview: preview,
+        );
+    expect(paper(1).shouldRepaint(paper(1)), isFalse);
+    expect(paper(2).shouldRepaint(paper(1)), isTrue);
+    expect(paper(1, preview: true).shouldRepaint(paper(1)), isTrue);
+  });
   group('Test canvas background patterns:', () {
     for (final pattern in CanvasBackgroundPattern.values) {
       if (pattern.template) {

@@ -106,6 +106,8 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         val predict: Boolean,
         val naturalInk: Boolean,
         val pressureResponse: Float,
+        val pressureLow: Float,
+        val pressureSpan: Float,
         /// Huawei's stylus wrapper exposes a bounded point budget. Zero keeps
         /// the generic predictor behaviour; positive values bound preview
         /// points only and never alter the saved stroke.
@@ -164,6 +166,8 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
     private var lastY = 0f
     private var lastRadius = 0f
     private var lastPressure = 0.5f
+    private var stepX = 0f
+    private var stepY = 0f
     private var run = 0f
     private var nextIsFirst = false
     /// Added to the event's coordinates to get the layer's.
@@ -311,7 +315,8 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         val table = config.pressure
         if (table.isEmpty()) return 0.5f
         if (table.size == 1) return table[0]
-        val at = raw.coerceIn(0f, 1f) * (table.size - 1)
+        val p = NaturalInk.normalize(raw, config.pressureLow, config.pressureSpan)
+        val at = p * (table.size - 1)
         val i = at.toInt().coerceAtMost(table.size - 2).coerceAtLeast(0)
         val f = at - i
         return table[i] * (1 - f) + table[i + 1] * f
@@ -341,7 +346,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
                 MotionEvent.ACTION_POINTER_DOWN -> if (!active) begin(event, config, b)
                 MotionEvent.ACTION_MOVE -> if (active) {
                     record(event)
-                    if (addAll(event)) {
+                    if (addAll(event) && staged.isNotEmpty()) {
                         publish(b, nextPrediction())
                     }
                 }
@@ -397,6 +402,8 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         lastX = x + shiftX
         lastY = y + shiftY
         if (config.naturalInk) {
+            stepX = 0f
+            stepY = 0f
             if (measuring) naturalStrokes++
             lastPressure = pressureOf(config, event.getPressure(index))
             lastRadius = NaturalInk.radius(config.sizePx, config.thinning, lastPressure)
@@ -478,8 +485,11 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             val dy = y - lastY
             val response = NaturalInk.response(hypot(dx, dy))
             if (response == 0f) return
-            val px = lastX + dx * response
-            val py = lastY + dy * response
+            val side = NaturalInk.lateralCorrection(stepX, stepY, dx, dy)
+            val px = lastX + dx * response + stepY * side
+            val py = lastY + dy * response - stepX * side
+            stepX = px - lastX
+            stepY = py - lastY
             lastPressure = NaturalInk.pressure(lastPressure, pressureOf(config, pressure), config.pressureResponse)
             val radius = NaturalInk.radius(config.sizePx, config.thinning, lastPressure)
             push(lastX, lastY, lastRadius, px, py, radius, config.color, at)
@@ -847,6 +857,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             // Android may enlarge it, including to the entire surface.
             val full = redrawAll || fresh.any { it.first }
             dirty.roundOut(damage)
+            val beforeLock = if (measuring) System.nanoTime() else 0L
             val canvas = try {
                 if (full) holder.lockCanvas() else holder.lockCanvas(damage)
             } catch (_: Throwable) {
@@ -856,12 +867,22 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
                 redrawAll = true
                 return@Runnable
             }
+            val locked = if (beforeLock != 0L) System.nanoTime() else 0L
             try {
                 if (!full) dirty.set(damage)
                 paintFrame(canvas, whole = full, ahead = ahead)
                 redrawAll = false
             } finally {
                 holder.unlockCanvasAndPost(canvas)
+            }
+            if (locked != 0L && measuring) {
+                val posted = System.nanoTime()
+                synchronized(delays) {
+                    if (measuring && lockNs.size < 20000) {
+                        lockNs.add(locked - beforeLock)
+                        drawPostNs.add(posted - locked)
+                    }
+                }
             }
         }
     }
@@ -871,12 +892,16 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
     /// How long each drawn point took from the pen's event to the picture
     /// being handed to the screen (milliseconds), for the latency report.
     private val delays = ArrayList<Long>()
+    private val lockNs = ArrayList<Long>()
+    private val drawPostNs = ArrayList<Long>()
     private var predictedFrames = 0
     private var maxLeadPx = 0f
 
     fun resetStats() {
         synchronized(delays) {
             delays.clear()
+            lockNs.clear()
+            drawPostNs.clear()
             predictedFrames = 0
             maxLeadPx = 0f
             secondaryStarts = 0
@@ -892,9 +917,13 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         val sorted: List<Long>
         val predicted: Int
         val longestTip: Float
+        val waits: List<Long>
+        val draws: List<Long>
         synchronized(delays) {
             measuring = false
             sorted = delays.sorted()
+            waits = lockNs.sorted()
+            draws = drawPostNs.sorted()
             predicted = predictedFrames
             longestTip = maxLeadPx
         }
@@ -902,6 +931,9 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         fun at(p: Int) = sorted[((sorted.size - 1) * p / 100)].toDouble()
         return mapOf(
             "count" to sorted.size,
+            "surfaceFrames" to waits.size,
+            "lock95" to if (waits.isEmpty()) 0.0 else waits[(waits.size - 1) * 95 / 100] / 1e6,
+            "drawPost95" to if (draws.isEmpty()) 0.0 else draws[(draws.size - 1) * 95 / 100] / 1e6,
             "secondaryStarts" to secondaryStarts,
             "naturalStrokes" to naturalStrokes,
             "p50" to at(50),

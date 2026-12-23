@@ -37,7 +37,7 @@ void main() {
       CanvasPainter.debugOnPaint = null;
     });
 
-    Future<void> pumpCanvas(WidgetTester tester) async {
+    Future<void> pumpCanvas(WidgetTester tester, {bool writing = false}) async {
       final page = note.pages.first;
       await tester.pumpWidget(
         MaterialApp(
@@ -51,7 +51,7 @@ void main() {
               width: page.size.width,
               height: page.size.height,
               coreInfo: note,
-              currentStroke: null,
+              currentStroke: writing ? page.strokes.first.copy() : null,
               currentStrokeDetectedShape: null,
               currentSelection: null,
               currentToolIsSelect: false,
@@ -81,6 +81,32 @@ void main() {
 
       expect(count(.live), 10);
       expect(count(.dry), 0, reason: 'finished strokes must not be repainted');
+    });
+
+    testWidgets('pen down reuses a dense page, pen up commits the line', (
+      tester,
+    ) async {
+      note = SyntheticNotes.note(strokes: 1000);
+      await pumpCanvas(tester);
+      paints.clear();
+      await pumpCanvas(tester, writing: true);
+      expect(count(.dry), 0);
+      expect(count(.live), 1);
+      final page = note.pages.first;
+      page.insertStroke(page.strokes.first.copy());
+      await pumpCanvas(tester);
+      expect(count(.dry), 1);
+    });
+
+    testWidgets('a dot completed between two frames still repaints', (
+      tester,
+    ) async {
+      await pumpCanvas(tester);
+      paints.clear();
+      final page = note.pages.first;
+      page.insertStroke(page.strokes.first.copy());
+      await pumpCanvas(tester);
+      expect(count(.dry), 1);
     });
 
     testWidgets('redrawStrokes repaints both layers', (tester) async {

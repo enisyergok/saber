@@ -360,6 +360,14 @@ class PenLatencyReport {
             ? 'Çizim yolu: ayrı yüzey (ön tampon bu cihazda çalışmadı)'
             : 'Çizim yolu: ayrı yüzey',
       );
+      final surfaceFrames = fast['surfaceFrames']?.toInt() ?? 0;
+      if (surfaceFrames > 0) {
+        b.writeln(
+          'Ayrı yüzey ($surfaceFrames kare, %95): '
+          'tampon bekleme ${ms(fast['lock95'] ?? 0)} ms, '
+          'çizim ve gönderim ${ms(fast['drawPost95'] ?? 0)} ms',
+        );
+      }
       if (fast.containsKey('secondaryStarts')) {
         b.writeln("Başka bir temas varken başlayan kalem çizgisi: ${fast['secondaryStarts']!.toInt()}");
       }

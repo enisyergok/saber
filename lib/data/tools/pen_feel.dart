@@ -25,6 +25,7 @@ abstract class PenFeel {
     double current,
     double? previous, {
     bool creative = false,
+    bool natural = false,
   }) {
     if (previous == null) return current.clamp(0.0, 1.0);
     // Filter pressure noise, but don't carry the previous line width through
@@ -33,7 +34,10 @@ abstract class PenFeel {
     final weight = ((delta.abs() - 0.04) / 0.21).clamp(0.0, 1.0);
     final base = StylusProfile.pressureResponse;
     final response = creative ? 0.58 : base + (1 - base) * weight;
-    return (previous + delta * response).clamp(0.0, 1.0);
+    final quiet = natural
+        ? 0.45 + 0.55 * math.min(1.0, delta.abs() / 0.02)
+        : 1.0;
+    return (previous + delta * response * quiet).clamp(0.0, 1.0);
   }
 
   /// Stabilise small movements in screen space without buffering the next
@@ -42,6 +46,18 @@ abstract class PenFeel {
     if (!step.isFinite || step < 0.32) return 0;
     if (step >= 2.4) return 1;
     return 0.30 + 0.70 * (step - 0.32) / 2.08;
+  }
+
+  /// Remove only small sideways motion on nearly straight stretches. Inputs
+  /// are in physical pixels. Do not delay forward motion or round a corner.
+  static double lateralCorrection(double x, double y, double dx, double dy) {
+    final norm2 = x * x + y * y;
+    final dot = x * dx + y * dy;
+    if (norm2 < 1 || dot <= 0 || dx * dx + dy * dy < 1) return 0;
+    final cross = x * dy - y * dx;
+    if (cross.abs() > 0.35 * dot) return 0;
+    final fade = (1 - cross * cross / (0.36 * norm2)).clamp(0.0, 1.0);
+    return 0.55 * fade * cross / norm2;
   }
 
   /// The angle the calligraphy pen's flat nib is held at: 45 degrees, so

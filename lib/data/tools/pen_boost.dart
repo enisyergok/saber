@@ -17,6 +17,8 @@ class PenBoost {
   static const _channel = MethodChannel('defter/boost');
 
   static bool _on = false;
+  static int _generation = 0;
+  static bool _listening = false;
 
   /// Whether the pen's stroke is being boosted right now.
   static bool get isOn => _on;
@@ -27,20 +29,20 @@ class PenBoost {
       return;
     }
     _on = true;
+    final generation = ++_generation;
     try {
       final granted = await _channel.invokeMethod<bool>('start') ?? false;
-      if (!_on) {
-        // The stroke ended while this was being asked.
-        if (granted) unawaited(_channel.invokeMethod<void>('stop'));
-        return;
-      }
+      // A quick tap may already have ended. Method calls are ordered, but
+      // a late response must not register a callback for the next stroke.
+      if (generation != _generation) return;
       if (granted) {
         SchedulerBinding.instance.addTimingsCallback(_onTimings);
+        _listening = true;
       } else {
         _on = false;
       }
     } on Object {
-      _on = false;
+      if (generation == _generation) _on = false;
     }
   }
 
@@ -48,8 +50,12 @@ class PenBoost {
   static Future<void> stop() async {
     if (!_on) return;
     _on = false;
+    _generation++;
     try {
-      SchedulerBinding.instance.removeTimingsCallback(_onTimings);
+      if (_listening) {
+        SchedulerBinding.instance.removeTimingsCallback(_onTimings);
+        _listening = false;
+      }
       await _channel.invokeMethod<void>('stop');
     } on Object {
       // Nothing to undo.

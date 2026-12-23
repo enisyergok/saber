@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:saber/data/defter_strings.dart';
 import 'package:saber/data/extensions/color_extensions.dart';
@@ -133,7 +132,8 @@ class CanvasBackgroundPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(CanvasBackgroundPainter oldDelegate) =>
-      kDebugMode ||
+      oldDelegate.lineThickness != lineThickness ||
+      oldDelegate.preview != preview ||
       oldDelegate.invert != invert ||
       oldDelegate.backgroundColor != backgroundColor ||
       oldDelegate.backgroundPattern != backgroundPattern ||

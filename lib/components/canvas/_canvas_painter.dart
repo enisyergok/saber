@@ -34,7 +34,7 @@ enum InkLayer {
 }
 
 class CanvasPainter extends CustomPainter {
-  const new({
+  new({
     super.repaint,
     required this.layer,
     this.invert = false,
@@ -50,7 +50,11 @@ class CanvasPainter extends CustomPainter {
     required this.totalPages,
     required this.currentScale,
     required this.defaultTextStyle,
-  });
+  }) : _finishedCount = strokes.length;
+
+  // The list is mutated in place. Snapshot the count to also detect dots
+  // whose down and up occurred between two Flutter frames.
+  final int _finishedCount;
 
   final InkLayer layer;
   final bool invert;
@@ -107,14 +111,14 @@ class CanvasPainter extends CustomPainter {
   @override
   bool shouldRepaint(CanvasPainter oldDelegate) {
     if (layer == .dry) {
-      // The finished strokes don't change while a stroke is being drawn.
-      // [strokes] is the page's own (mutated) list, so a stroke being added
-      // or removed is noticed through the page's repaint listenable, or by
-      // the current stroke starting/ending.
-      return currentStroke != oldDelegate.currentStroke ||
+      // Touching down affects only the live layer. Repaint on commit,
+      // replacement, or explicit page notifications for in-place edits.
+      return _finishedCount != oldDelegate._finishedCount ||
+          !identical(strokes, oldDelegate.strokes) ||
+          (oldDelegate.currentStroke != null &&
+              currentStroke != oldDelegate.currentStroke) ||
           invert != oldDelegate.invert ||
           eInk != oldDelegate.eInk ||
-          strokes.length != oldDelegate.strokes.length ||
           currentSelection != oldDelegate.currentSelection ||
           primaryColor != oldDelegate.primaryColor ||
           page != oldDelegate.page ||

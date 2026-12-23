@@ -170,27 +170,6 @@ class _InnerCanvasState extends State<InnerCanvas> {
           primaryColor: colorScheme.primary,
           secondaryColor: colorScheme.secondary,
         ),
-        foregroundPainter: CanvasPainter(
-          layer: .dry,
-          repaint: widget.redrawPageListenable,
-          invert: invert,
-          eInk: eInk,
-          strokes: page.strokes,
-          laserStrokes: page.laserStrokes,
-          currentStroke: widget.currentStroke,
-          currentSelection: widget.currentSelection,
-          primaryColor: colorScheme.primary,
-          page: page,
-          showPageIndicator: widget.showPageIndicator,
-          pageIndex: widget.pageIndex,
-          totalPages: widget.coreInfo.pages.length,
-          currentScale: widget.currentScale,
-          defaultTextStyle: theme.textTheme.bodyMedium!,
-        ),
-        isComplex: true,
-        // The finished strokes don't change while writing (only the live
-        // layer on top does), so the engine may keep them as a bitmap.
-        willChange: false,
         child: SizedBox(
           width: widget.width,
           height: widget.height,
@@ -242,6 +221,37 @@ class _InnerCanvasState extends State<InnerCanvas> {
     return Stack(
       children: [
         staticPage,
+        // Do not invalidate all completed handwriting when the paper,
+        // text cursor or image widgets repaint under it.
+        Positioned.fill(
+          child: IgnorePointer(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: CanvasPainter(
+                  layer: .dry,
+                  repaint: widget.redrawPageListenable,
+                  invert: invert,
+                  eInk: eInk,
+                  strokes: page.strokes,
+                  laserStrokes: page.laserStrokes,
+                  currentStroke: widget.currentStroke,
+                  currentSelection: widget.currentSelection,
+                  primaryColor: colorScheme.primary,
+                  page: page,
+                  showPageIndicator: widget.showPageIndicator,
+                  pageIndex: widget.pageIndex,
+                  totalPages: widget.coreInfo.pages.length,
+                  currentScale: widget.currentScale,
+                  defaultTextStyle: theme.textTheme.bodyMedium!,
+                ),
+                isComplex: true,
+                // The finished strokes don't change while writing (only the live
+                // layer on top does), so the engine may keep them as a bitmap.
+                willChange: false,
+              ),
+            ),
+          ),
+        ),
         Positioned.fill(
           child: IgnorePointer(
             child: RepaintBoundary(

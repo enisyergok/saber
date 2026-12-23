@@ -30,6 +30,8 @@ abstract class PressureCalibration {
   static void reset() {
     _lows.clear();
     _highs.clear();
+    _low = 0;
+    _high = 1;
   }
 
   static double _median(List<double> values) {
@@ -42,8 +44,11 @@ abstract class PressureCalibration {
 
   static bool get _learned => _lows.length >= minStrokes;
 
-  static double get low => _learned ? _median(_lows) : 0;
-  static double get high => _learned ? _median(_highs) : 1;
+  // Each completed stroke can change the medians. Sampling the pen cannot.
+  static double _low = 0, _high = 1;
+  static double get low => _low;
+  static double get high => _high;
+  static bool get stretches => _learned && !isFlat && high - low < healthyRange;
 
   /// True when this pen's pressure has been the same in recent strokes.
   static bool get isFlat => _learned && high - low < flatRange;
@@ -65,6 +70,10 @@ abstract class PressureCalibration {
     if (_lows.length > historyLength) {
       _lows.removeAt(0);
       _highs.removeAt(0);
+    }
+    if (_learned) {
+      _low = _median(_lows);
+      _high = _median(_highs);
     }
   }
 
