@@ -10,6 +10,20 @@ internal object NaturalInk {
         else -> 0.30f + 0.70f * (step - 0.32f) / 2.08f
     }
 
+    // Release the drag along the previous direction only when the next
+    // sample confirms it. Keep the original damping across that direction.
+    // Returns a multiple of the previous step, never a predicted point.
+    fun glide(x: Float, y: Float, dx: Float, dy: Float, response: Float): Float {
+        if (response <= 0f || response >= 1f) return 0f
+        val norm2 = x * x + y * y
+        val dot = x * dx + y * dy
+        if (norm2 < 0.16f || dot <= 0f) return 0f
+        val cross = abs(x * dy - y * dx)
+        val aligned = (1f - cross / (0.35f * dot)).coerceIn(0f, 1f)
+        val moving = ((minOf(norm2, dx * dx + dy * dy) - 0.16f) / 0.84f).coerceIn(0f, 1f)
+        return (1f - response) * aligned * moving * dot / norm2
+    }
+
     // Correct just the cross-axis component on near-straight segments.
     // Same geometry as PenFeel.lateralCorrection. No forward extrapolation.
     fun lateralCorrection(x: Float, y: Float, dx: Float, dy: Float): Float {

@@ -174,6 +174,8 @@ void main() {
           'drawPost95': 1.2,
           'tipFrames': 14,
           'lateSamples': 32,
+          'pacedFrames': 11,
+          'duringPaint': 5,
           'tip50': 4,
           'tip95': 9,
         },
@@ -184,6 +186,7 @@ void main() {
       );
       expect(text, contains('12 karede'));
       expect(text, contains('ek nokta: 32'));
+      expect(text, contains('eşleşen 11 kare, çizim sırasında yetişen 5 ek nokta'));
       expect(text, contains('Son gerçek nokta → gönderim: ortanca 4.0 ms, %95 9.0 ms'));
       expect(text, contains('Ayrı yüzey (15 kare, %95)'));
       expect(text, contains('tampon bekleme 4.8 ms, çizim ve gönderim 1.2 ms'));

@@ -48,6 +48,28 @@ abstract class PenFeel {
     return 0.30 + 0.70 * (step - 0.32) / 2.08;
   }
 
+  /// Release forward drag on confirmed motion. The projected gain cannot
+  /// go beyond the measured point. Matches Android NaturalInk.glide.
+  static double glide(
+    double x,
+    double y,
+    double dx,
+    double dy,
+    double response,
+  ) {
+    if (response <= 0 || response >= 1) return 0;
+    final norm2 = x * x + y * y;
+    final dot = x * dx + y * dy;
+    if (norm2 < 0.16 || dot <= 0) return 0;
+    final cross = (x * dy - y * dx).abs();
+    final aligned = (1 - cross / (0.35 * dot)).clamp(0.0, 1.0);
+    final moving = ((math.min(norm2, dx * dx + dy * dy) - 0.16) / 0.84).clamp(
+      0.0,
+      1.0,
+    );
+    return (1 - response) * aligned * moving * dot / norm2;
+  }
+
   /// Remove only small sideways motion on nearly straight stretches. Inputs
   /// are in physical pixels. Do not delay forward motion or round a corner.
   static double lateralCorrection(double x, double y, double dx, double dy) {

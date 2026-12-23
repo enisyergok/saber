@@ -134,6 +134,32 @@ void main() {
     });
   }
 
+  test('steady short steps catch up without leading or changing on lift', () {
+    for (final scale in [0.5, 1.0, 3.0]) {
+      final pen = start(scale: scale);
+      for (var i = 1; i <= 50; i++) {
+        final target = i * 1.36;
+        pen.onDragUpdate(Offset(10 + target / scale, 10), 0.4);
+        final at = (Pen.currentStroke!.pointOffsets.last.dx - 10) * scale;
+        expect(at, lessThanOrEqualTo(target + 0.00001));
+        if (i > 2) expect(at, closeTo(target, 0.00001));
+      }
+      final last = Pen.currentStroke!.pointOffsets.last;
+      pen.onDragUpdate(last + Offset(0, 1.36 / scale), 0.4);
+      final turn = Pen.currentStroke!.pointOffsets.last;
+      expect(turn.dx, closeTo(last.dx, 0.00001));
+      expect((turn.dy - last.dy) * scale, closeTo(0.884, 0.00001));
+      expect(pen.onDragEnd()!.pointOffsets.last, turn);
+    }
+  });
+
+  test('no extra advance at rest, in reverse or through corners', () {
+    expect(PenFeel.glide(0.1, 0, 1, 0, 0.65), 0);
+    expect(PenFeel.glide(1, 0, -1, 0, 0.65), 0);
+    expect(PenFeel.glide(1, 0, 0, 1, 0.65), 0);
+    expect(PenFeel.glide(1.36, 0, 1.36, 0, 0.65), closeTo(0.35, 0.00001));
+  });
+
   test('dots and short accents survive without moving on lift', () {
     final pen = start();
     expect(

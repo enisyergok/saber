@@ -334,9 +334,16 @@ class Pen extends Tool {
           delta.dx * scale,
           delta.dy * scale,
         );
+        final glide = PenFeel.glide(
+          _step.dx * scale,
+          _step.dy * scale,
+          delta.dx * scale,
+          delta.dy * scale,
+          response,
+        );
         _step = Offset(
-          delta.dx * response + _step.dy * side,
-          delta.dy * response - _step.dx * side,
+          delta.dx * response + _step.dy * side + _step.dx * glide,
+          delta.dy * response - _step.dx * side + _step.dy * glide,
         );
         position = _previousSample + _step;
       }

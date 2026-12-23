@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -43,9 +44,9 @@ import kotlin.math.min
 ///     the points are drawn into the very buffer the screen is showing, so
 ///     they skip the queue of buffers waiting to be shown (two or three
 ///     refreshes). This is what the low latency note apps do.
-///  2. A plain surface of its own above the app (the earlier way): one
-///     refresh behind at most. Used where the front buffer can't be made or
-///     never draws.
+///  2. A separate surface. Pace natural moves to the display to avoid
+///     filling its buffer queue with older pictures. Down and up wake
+///     the renderer immediately.
 ///
 /// On steady strokes the optional predictor supplies a short forward tip.
 /// Real samples and their matching tip are published together. No predicted
@@ -122,6 +123,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         val at: Long,
         /// Whether this is the first piece of a new stroke.
         val first: Boolean,
+        val natural: Boolean = false,
     ) {
         val left = min(x0 - r0, x1 - r1) - 2f
         val top = min(y0 - r0, y1 - r1) - 2f
@@ -135,7 +137,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         /// Name for the latency report.
         val frontBuffer: Boolean
         /// Asks for the pending points to be drawn (main thread).
-        fun requestDraw()
+        fun requestDraw(paceMove: Boolean)
         /// Wipes the layer (main thread).
         fun clear()
         /// Runs [block] on the thread that draws.
@@ -347,7 +349,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
                 MotionEvent.ACTION_MOVE -> if (active) {
                     record(event)
                     if (addAll(event) && staged.isNotEmpty()) {
-                        publish(b, nextPrediction())
+                        publish(b, nextPrediction(), paceMove = stroke?.naturalInk == true)
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (active &&
@@ -486,8 +488,9 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             val response = NaturalInk.response(hypot(dx, dy))
             if (response == 0f) return
             val side = NaturalInk.lateralCorrection(stepX, stepY, dx, dy)
-            val px = lastX + dx * response + stepY * side
-            val py = lastY + dy * response - stepX * side
+            val glide = NaturalInk.glide(stepX, stepY, dx, dy, response)
+            val px = lastX + (dx * response + stepY * side + stepX * glide)
+            val py = lastY + (dy * response - stepX * side + stepY * glide)
             stepX = px - lastX
             stepY = py - lastY
             lastPressure = NaturalInk.pressure(lastPressure, pressureOf(config, pressure), config.pressureResponse)
@@ -574,18 +577,18 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         x0: Float, y0: Float, r0: Float, x1: Float, y1: Float, r1: Float, color: Int,
         at: Long,
     ) {
-        staged.add(Segment(x0, y0, r0, x1, y1, r1, color, at, nextIsFirst))
+        staged.add(Segment(x0, y0, r0, x1, y1, r1, color, at, nextIsFirst, stroke?.naturalInk == true))
         nextIsFirst = false
     }
 
-    private fun publish(b: Backend, tip: Segment? = null) {
+    private fun publish(b: Backend, tip: Segment? = null, paceMove: Boolean = false) {
         synchronized(exchange) {
             if (pending.size > 20000) pending.clear()
             for (i in staged.indices) pending.add(staged[i])
             prediction = tip
         }
         staged.clear()
-        b.requestDraw()
+        b.requestDraw(paceMove)
     }
 
     private fun discardPending() = synchronized(exchange) {
@@ -663,12 +666,14 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         return tip
     }
 
-    private fun paintFrame(canvas: Canvas, whole: Boolean, ahead: Segment? = takeFrame()): Int {
+    private fun paintFrame(
+        canvas: Canvas, whole: Boolean, ahead: Segment? = takeFrame(), granted: Rect? = null,
+    ) {
         if (whole) {
             canvas.drawColor(0, PorterDuff.Mode.CLEAR)
             for (s in strokeSegments) drawSegment(canvas, s)
         } else {
-            if (dirty.isEmpty) return 0
+            if (dirty.isEmpty) return
             canvas.save()
             canvas.clipRect(dirty)
             canvas.drawColor(0, PorterDuff.Mode.CLEAR)
@@ -685,7 +690,16 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         if (ahead != null) drawSegment(canvas, ahead)
         drawnPrediction = ahead
 
-        if (!measuring) return fresh.size
+        // On a software surface, replaying a dense patch can itself take a
+        // pen interval. Append one last complete, real-only batch before
+        // posting. The background and older segments are already restored.
+        if (granted != null && ahead == null && fresh.lastOrNull()?.natural == true) {
+            val start = fresh.size
+            catchUp(null, whole, granted)
+            for (i in start until fresh.size) drawSegment(canvas, fresh[i])
+        }
+
+        if (!measuring) return
         val posted = SystemClock.uptimeMillis()
         synchronized(delays) {
             for (s in fresh) {
@@ -697,7 +711,6 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
                 maxLeadPx = max(maxLeadPx, hypot(ahead.x1 - ahead.x0, ahead.y1 - ahead.y0))
             }
         }
-        return fresh.size
     }
 
     private fun drawSegment(canvas: Canvas, s: Segment) =
@@ -783,7 +796,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             paintFrame(canvas, whole = false)
         }
 
-        override fun requestDraw() {
+        override fun requestDraw(paceMove: Boolean) {
             frontRequests.incrementAndGet()
             canvasView.renderFrontBufferedLayer()
         }
@@ -806,9 +819,40 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         override val frontBuffer = false
 
         @Volatile private var ready = false
-        private val thread = HandlerThread("ink-overlay").apply { start() }
+        private val thread = HandlerThread("ink-overlay", android.os.Process.THREAD_PRIORITY_DISPLAY)
+            .apply { start() }
         private val handler = Handler(thread.looper)
-        @Volatile private var scheduled = false
+        // Choreographer belongs to this looper. No dependency on a Flutter
+        // frame or a hard-coded refresh rate. If a vsync goes missing, flush
+        // once and remove the stale callback.
+        private val clock by lazy { Choreographer.getInstance() }
+        private val timeout = Runnable { flushTimeout() }
+        private val tick = Choreographer.FrameCallback { onTick() }
+        private val pacer = InkPacer(
+            schedule = {
+                clock.postFrameCallback(tick)
+                handler.postDelayed(timeout, 24L)
+            },
+            cancel = {
+                clock.removeFrameCallback(tick)
+                handler.removeCallbacks(timeout)
+            },
+            draw = ::drawSurface,
+        )
+        private val move = Runnable {
+            // A previous draw may already have absorbed this wakeup's data.
+            if (synchronized(exchange) { pending.isNotEmpty() }) pacer.request(true)
+        }
+        private val immediate = Runnable { pacer.request(false) }
+
+        private fun onTick() {
+            handler.removeCallbacks(timeout)
+            pacer.frame()
+        }
+
+        private fun flushTimeout() {
+            pacer.request(false)
+        }
 
         init {
             surfaceView.setZOrderOnTop(true)
@@ -819,7 +863,10 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         override fun surfaceCreated(holder: SurfaceHolder) {
             ready = true
             onLayerReady()
-            handler.post { wipe() }
+            handler.post {
+                wipe()
+                if (synchronized(exchange) { pending.isNotEmpty() }) pacer.request(false)
+            }
         }
 
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -829,16 +876,18 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             ready = false
+            handler.post { pacer.reset() }
         }
 
-        override fun requestDraw() {
-            if (scheduled) return
-            scheduled = true
-            handler.post(drawRunnable)
+        override fun requestDraw(paceMove: Boolean) {
+            handler.post(if (paceMove) move else immediate)
         }
 
         override fun clear() {
-            handler.post { wipe() }
+            handler.post {
+                pacer.reset()
+                wipe()
+            }
         }
 
         override fun onDrawThread(block: () -> Unit) {
@@ -847,6 +896,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
 
         override fun release() {
             ready = false
+            handler.post { pacer.reset() }
             thread.quitSafely()
         }
 
@@ -867,15 +917,11 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         private val damage = Rect()
         private var redrawAll = true
 
-        private val drawRunnable = Runnable {
-            scheduled = false
-            if (!ready) {
-                discardPending()
-                return@Runnable
-            }
+        private fun drawSurface(paced: Boolean) {
+            if (!ready) return
             val holder = surfaceView.holder
             val ahead = takeFrame()
-            if (!redrawAll && dirty.isEmpty) return@Runnable
+            if (dirty.isEmpty) return
             // A dirty lock preserves pixels outside its returned rectangle.
             // Android may enlarge it, including to the entire surface.
             val full = redrawAll || fresh.any { it.first }
@@ -891,14 +937,16 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             }
             if (canvas == null) {
                 redrawAll = true
-                return@Runnable
+                return
             }
             val locked = if (beforeLock != 0L) System.nanoTime() else 0L
             val countBeforeLock = fresh.size
+            val countBeforePaint: Int
             try {
                 val latest = catchUp(ahead, full, damage)
+                countBeforePaint = fresh.size
                 if (!full) dirty.set(damage)
-                paintFrame(canvas, whole = full, ahead = latest)
+                paintFrame(canvas, whole = full, ahead = latest, granted = damage)
                 redrawAll = false
             } finally {
                 holder.unlockCanvasAndPost(canvas)
@@ -907,9 +955,11 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
                 val posted = System.nanoTime()
                 synchronized(delays) {
                     if (measuring && lockNs.size < 20000) {
+                        if (paced) pacedFrames++
                         lockNs.add(locked - beforeLock)
                         drawPostNs.add(posted - locked)
-                        lateSamples += fresh.size - countBeforeLock
+                        lateSamples += countBeforePaint - countBeforeLock
+                        duringPaint += fresh.size - countBeforePaint
                         fresh.lastOrNull()?.let {
                             newestMs.add((SystemClock.uptimeMillis() - it.at).coerceAtLeast(0))
                         }
@@ -927,6 +977,8 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
     private val lockNs = ArrayList<Long>()
     private val drawPostNs = ArrayList<Long>()
     private val newestMs = ArrayList<Long>()
+    private var pacedFrames = 0
+    private var duringPaint = 0
     private var lateSamples = 0
     private var predictedFrames = 0
     private var maxLeadPx = 0f
@@ -937,6 +989,8 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             lockNs.clear()
             drawPostNs.clear()
             newestMs.clear()
+            pacedFrames = 0
+            duringPaint = 0
             lateSamples = 0
             predictedFrames = 0
             maxLeadPx = 0f
@@ -970,6 +1024,8 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         return mapOf(
             "count" to sorted.size,
             "surfaceFrames" to waits.size,
+            "pacedFrames" to pacedFrames,
+            "duringPaint" to duringPaint,
             "lateSamples" to lateSamples,
             "tipFrames" to tips.size,
             "tip50" to if (tips.isEmpty()) 0.0 else tips[(tips.size - 1) / 2].toDouble(),

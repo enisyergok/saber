@@ -382,6 +382,12 @@ class PenLatencyReport {
           'çizim ve gönderim ${ms(fast['drawPost95'] ?? 0)} ms',
         );
       }
+      if ((fast['pacedFrames'] ?? 0) > 0) {
+        b.writeln(
+          'Ekran yenilemesiyle eşleşen ${fast['pacedFrames']!.toInt()} kare, '
+          'çizim sırasında yetişen ${fast['duringPaint']?.toInt() ?? 0} ek nokta',
+        );
+      }
       if ((fast['tipFrames'] ?? 0) > 0) {
         b.writeln(
           'Tampon beklerken aynı kareye alınan ek nokta: ${fast['lateSamples']?.toInt() ?? 0}',
