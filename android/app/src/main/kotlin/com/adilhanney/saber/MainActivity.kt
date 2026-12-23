@@ -90,7 +90,9 @@ class MainActivity: FlutterActivity() {
             top = number("top"),
             right = number("right"),
             bottom = number("bottom"),
-            predict = map["predict"] as? Boolean ?: false,
+            naturalInk = map["naturalInk"] == true,
+            pressureResponse = number("pressureResponse").coerceIn(0f, 1f),
+            predict = map["predict"] == true && map["naturalInk"] != true,
             predictionPointLimit = (map["predictionPointLimit"] as? Number)?.toInt() ?: 0,
         )
     }

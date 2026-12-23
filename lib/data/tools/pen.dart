@@ -184,12 +184,23 @@ class Pen extends Tool {
     _currentPen = currentPen;
   }
 
+  double? _pixelsPerUnit;
+
+  bool get naturalWriting =>
+      stows.naturalInk.value &&
+      (kind == PenKind.fountain || kind == PenKind.ballpoint) &&
+      !stows.rulerMode.value &&
+      !stows.angleGuide.value &&
+      !stows.dimensionMode.value &&
+      !stows.measureMode.value;
+
   void onDragStart(
     Offset position,
     EditorPage page,
     int pageIndex,
     double? pressure, {
     Duration? at,
+    double? stylusPixelsPerUnit,
   }) {
     PenFeel.curve = PressureCurve.parse(stows.pressureCurve.value);
     // What the last line measured makes way for this one.
@@ -204,10 +215,28 @@ class Pen extends Tool {
     _lastSampleAt = at;
     _previousSample = position;
     _stableSamples = 0;
+    _pixelsPerUnit =
+        naturalWriting &&
+            stylusPixelsPerUnit != null &&
+            stylusPixelsPerUnit.isFinite &&
+            stylusPixelsPerUnit > 0
+        ? stylusPixelsPerUnit
+        : null;
+    final natural = _pixelsPerUnit != null;
     currentStroke = Stroke(
+      naturalInk: natural,
       color: color,
       pressureEnabled: pressureEnabled,
-      options: _ruler
+      options: natural
+          ? strokeOptions.copyWith(
+              isComplete: false,
+              simulatePressure: false,
+              smoothing: 0,
+              streamline: 0,
+              start: StrokeEndOptions.start(taperEnabled: false),
+              end: StrokeEndOptions.end(taperEnabled: false),
+            )
+          : _ruler
           // A ruled line is even from end to end.
           ? strokeOptions.copyWith(
               isComplete: false,
@@ -234,7 +263,7 @@ class Pen extends Tool {
         stows.pressureAuto.value &&
         PressureCalibration.isFlat;
     // Without usable pressure the width follows the pen's speed instead.
-    if (_fallback) currentStroke!.options.simulatePressure = true;
+    if (_fallback && !natural) currentStroke!.options.simulatePressure = true;
     if (holdsToSnap && stows.shapeHoldToSnap.value) {
       ShapeSnap.begin(
         currentStroke!,
@@ -290,7 +319,20 @@ class Pen extends Tool {
       }
       return;
     }
-    _updateStablePrecision(position, at);
+    final natural = stroke?.naturalInk ?? false;
+    if (natural) {
+      if (stroke!.length > 0) {
+        final delta = position - _previousSample;
+        final response = PenFeel.steadyResponse(
+          delta.distance * _pixelsPerUnit!,
+        );
+        if (response == 0) return;
+        position = _previousSample + delta * response;
+      }
+      _previousSample = position;
+    } else {
+      _updateStablePrecision(position, at);
+    }
     if (usesAssists &&
         stroke != null &&
         (stows.measureMode.value || stows.angleGuide.value)) {
@@ -315,6 +357,7 @@ class Pen extends Tool {
     if (pressure != null && kind != null) {
       pressure = PenFeel.pressure(pressure);
     }
+    if (natural) pressure ??= 0.5;
     if (kind == PenKind.calligraphy) {
       // The flat nib: thick or thin by the direction the pen moves in,
       // and a little by how hard it is pressed.
@@ -411,6 +454,11 @@ class Pen extends Tool {
     if (_rawCount > 0) {
       PressureCalibration.addStroke(_rawLow, _rawHigh, _rawCount);
       _rawCount = 0;
+    }
+    if (stroke.naturalInk) {
+      // Keep the exact path already shown, even for tiny marks and dots.
+      stroke.options.isComplete = true;
+      return ShapeSnap.finish(stroke);
     }
     if (makesDots && stroke.reach < stroke.options.size * dotReach) {
       // A tap: a dot the width of the pen, where the pen was.

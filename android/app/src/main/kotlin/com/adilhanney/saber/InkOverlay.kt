@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RuntimeShader
 import android.hardware.HardwareBuffer
@@ -103,6 +104,8 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         val bottom: Float,
         /// Whether to draw the guessed piece ahead of the pen.
         val predict: Boolean,
+        val naturalInk: Boolean,
+        val pressureResponse: Float,
         /// Huawei's stylus wrapper exposes a bounded point budget. Zero keeps
         /// the generic predictor behaviour; positive values bound preview
         /// points only and never alter the saved stroke.
@@ -160,6 +163,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
     private var lastX = 0f
     private var lastY = 0f
     private var lastRadius = 0f
+    private var lastPressure = 0.5f
     private var run = 0f
     private var nextIsFirst = false
     /// Added to the event's coordinates to get the layer's.
@@ -182,6 +186,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
     private var fresh = ArrayList<Segment>()
     @Volatile private var measuring = false
     private var secondaryStarts = 0
+    private var naturalStrokes = 0
     private var drawnPrediction: Segment? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val capsuleShader: RuntimeShader? by lazy {
@@ -391,7 +396,13 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         startPredictor(event, b.view)
         lastX = x + shiftX
         lastY = y + shiftY
-        lastRadius = radiusAt(config, event.getPressure(index), 0f)
+        if (config.naturalInk) {
+            if (measuring) naturalStrokes++
+            lastPressure = pressureOf(config, event.getPressure(index))
+            lastRadius = NaturalInk.radius(config.sizePx, config.thinning, lastPressure)
+        } else {
+            lastRadius = radiusAt(config, event.getPressure(index), 0f)
+        }
         push(lastX, lastY, lastRadius, lastX, lastY, lastRadius, config.color, event.eventTime)
         publish(b)
     }
@@ -454,11 +465,29 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
                 event.getHistoricalPressure(i, h), config, event.getHistoricalEventTime(h),
             )
         }
-        add(event.getX(i) + shiftX, event.getY(i) + shiftY, event.getPressure(i), config, event.eventTime)
+        // Flutter ends a stroke without adding the zero-pressure lift event.
+        if (!config.naturalInk || event.actionMasked == MotionEvent.ACTION_MOVE) {
+            add(event.getX(i) + shiftX, event.getY(i) + shiftY, event.getPressure(i), config, event.eventTime)
+        }
         return true
     }
 
     private fun add(x: Float, y: Float, pressure: Float, config: Config, at: Long) {
+        if (config.naturalInk) {
+            val dx = x - lastX
+            val dy = y - lastY
+            val response = NaturalInk.response(hypot(dx, dy))
+            if (response == 0f) return
+            val px = lastX + dx * response
+            val py = lastY + dy * response
+            lastPressure = NaturalInk.pressure(lastPressure, pressureOf(config, pressure), config.pressureResponse)
+            val radius = NaturalInk.radius(config.sizePx, config.thinning, lastPressure)
+            push(lastX, lastY, lastRadius, px, py, radius, config.color, at)
+            lastX = px
+            lastY = py
+            lastRadius = radius
+            return
+        }
         reach.sample(x - lastX, y - lastY, at)
         run += hypot(x - lastX, y - lastY)
         val r = radiusAt(config, pressure, run)
@@ -574,7 +603,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
     /// wiped and everything of the stroke in it drawn again, so a guessed
     /// piece from before never stays behind. [whole] wipes everything first
     /// (the layer's contents were lost).
-    private fun paintFrame(canvas: Canvas, whole: Boolean): Int {
+    private fun takeFrame(): Segment? {
         fresh.clear()
         val ahead = synchronized(exchange) {
             val swap = fresh
@@ -592,16 +621,20 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             strokeSegments.add(s)
         }
 
+        dirty.setEmpty()
+        for (s in fresh) dirty.union(s.left, s.top, s.right, s.bottom)
+        if (ahead !== drawnPrediction) {
+            drawnPrediction?.let { dirty.union(it.left, it.top, it.right, it.bottom) }
+            ahead?.let { dirty.union(it.left, it.top, it.right, it.bottom) }
+        }
+        return ahead
+    }
+
+    private fun paintFrame(canvas: Canvas, whole: Boolean, ahead: Segment? = takeFrame()): Int {
         if (whole) {
             canvas.drawColor(0, PorterDuff.Mode.CLEAR)
             for (s in strokeSegments) drawSegment(canvas, s)
         } else {
-            dirty.setEmpty()
-            for (s in fresh) dirty.union(s.left, s.top, s.right, s.bottom)
-            if (ahead !== drawnPrediction) {
-                drawnPrediction?.let { dirty.union(it.left, it.top, it.right, it.bottom) }
-                ahead?.let { dirty.union(it.left, it.top, it.right, it.bottom) }
-            }
             if (dirty.isEmpty) return 0
             canvas.save()
             canvas.clipRect(dirty)
@@ -785,6 +818,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         }
 
         private fun wipe() {
+            redrawAll = true
             if (!ready) return
             val holder = surfaceView.holder
             val canvas = (try { holder.lockCanvas() } catch (_: Throwable) { null }) ?: return
@@ -797,6 +831,9 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             }
         }
 
+        private val damage = Rect()
+        private var redrawAll = true
+
         private val drawRunnable = Runnable {
             scheduled = false
             if (!ready) {
@@ -804,14 +841,25 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
                 return@Runnable
             }
             val holder = surfaceView.holder
-            // The whole layer is drawn each time: only the changed part is
-            // wiped and redrawn (see paintFrame), but a surface hands out
-            // buffers whose contents may be a few pictures old, so the
-            // picture has to be complete in every one of them.
-            val canvas = (try { holder.lockCanvas() } catch (_: Throwable) { null })
-                ?: return@Runnable
+            val ahead = takeFrame()
+            if (!redrawAll && dirty.isEmpty) return@Runnable
+            // A dirty lock preserves pixels outside its returned rectangle.
+            // Android may enlarge it, including to the entire surface.
+            val full = redrawAll || fresh.any { it.first }
+            dirty.roundOut(damage)
+            val canvas = try {
+                if (full) holder.lockCanvas() else holder.lockCanvas(damage)
+            } catch (_: Throwable) {
+                null
+            }
+            if (canvas == null) {
+                redrawAll = true
+                return@Runnable
+            }
             try {
-                paintFrame(canvas, whole = true)
+                if (!full) dirty.set(damage)
+                paintFrame(canvas, whole = full, ahead = ahead)
+                redrawAll = false
             } finally {
                 holder.unlockCanvasAndPost(canvas)
             }
@@ -832,6 +880,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             predictedFrames = 0
             maxLeadPx = 0f
             secondaryStarts = 0
+            naturalStrokes = 0
             measuring = true
         }
     }
@@ -854,6 +903,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         return mapOf(
             "count" to sorted.size,
             "secondaryStarts" to secondaryStarts,
+            "naturalStrokes" to naturalStrokes,
             "p50" to at(50),
             "p95" to at(95),
             "max" to sorted.last().toDouble(),

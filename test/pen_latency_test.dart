@@ -168,6 +168,7 @@ void main() {
           'secondaryStarts': 3,
           'predictedFrames': 12,
           'maxLeadPx': 1.5,
+          'naturalStrokes': 7,
         },
       ).toText();
       expect(
@@ -175,6 +176,7 @@ void main() {
         contains('Başka bir temas varken başlayan kalem çizgisi: 3'),
       );
       expect(text, contains('12 karede'));
+      expect(text, contains('Doğal el yazısı: 7 çizgi (tahminsiz)'));
       expect(text, contains('En uzun geçici uç: 1.50 fiziksel piksel'));
     },
   );

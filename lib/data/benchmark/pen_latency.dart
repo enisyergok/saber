@@ -363,6 +363,10 @@ class PenLatencyReport {
       if (fast.containsKey('secondaryStarts')) {
         b.writeln("Başka bir temas varken başlayan kalem çizgisi: ${fast['secondaryStarts']!.toInt()}");
       }
+      final natural = fast['naturalStrokes']?.toInt() ?? 0;
+      if (natural > 0) {
+        b.writeln('Doğal el yazısı: $natural çizgi (tahminsiz)');
+      }
       final predicted = fast['predictedFrames'] ?? 0;
       final maxLeadPx = fast['maxLeadPx'];
       if (predicted > 0 && maxLeadPx != null) {

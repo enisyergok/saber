@@ -32,6 +32,7 @@ class Stroke {
   HasSize page;
   final ToolId toolId;
   final bool creativeBrush;
+  bool naturalInk;
 
   static const defaultColor = Colors.black;
   static const defaultPressureEnabled = true;
@@ -49,7 +50,9 @@ class Stroke {
   /// The bounding box of [lowQualityPolygon], cached.
   /// Lets tools skip strokes that are nowhere near them.
   Rect? _bounds;
-  Rect get bounds => _bounds ??= _boundsOf(lowQualityPolygon);
+  Rect get bounds => _bounds ??= naturalInk
+      ? _naturalPath().getBounds()
+      : _boundsOf(lowQualityPolygon);
 
   static Rect _boundsOf(List<Offset> polygon) {
     if (polygon.isEmpty) return Rect.zero;
@@ -65,9 +68,88 @@ class Stroke {
   }
 
   Path? _lowQualityPath, _highQualityPath;
-  Path get lowQualityPath =>
-      _lowQualityPath ??= getPath(lowQualityPolygon, smooth: false);
-  Path get highQualityPath => _highQualityPath ??= getPath(highQualityPolygon);
+  Path get lowQualityPath => naturalInk
+      ? _naturalPath()
+      : _lowQualityPath ??= getPath(lowQualityPolygon, smooth: false);
+  Path get highQualityPath => naturalInk
+      ? _naturalPath()
+      : _highQualityPath ??= getPath(highQualityPolygon);
+
+  // All radii derive from recorded pressure. Never fit a new curve on lift.
+  InkPoint _inkAt(int i) {
+    final p = points[i];
+    final width = 0.5 + options.thinning * ((p.pressure ?? 0.5) - 0.5);
+    return (at: Offset(p.x, p.y), radius: options.size * max(0.16, width));
+  }
+
+  // Append only new capsules. Use clockwise winding for both disks and
+  // connectors so overlapping sections cannot punch holes in the ink.
+  int _builtPoints = 0;
+  Path _naturalPath() {
+    final path = _highQualityPath ??= Path();
+    while (_builtPoints < points.length) {
+      final i = _builtPoints++;
+      final b = _inkAt(i);
+      path.addOval(Rect.fromCircle(center: b.at, radius: b.radius));
+      if (i == 0) continue;
+      final a = _inkAt(i - 1);
+      final delta = b.at - a.at;
+      final length = delta.distance;
+      if (length == 0) continue;
+      final nx = -delta.dy / length, ny = delta.dx / length;
+      path
+        ..moveTo(a.at.dx - nx * a.radius, a.at.dy - ny * a.radius)
+        ..lineTo(b.at.dx - nx * b.radius, b.at.dy - ny * b.radius)
+        ..lineTo(b.at.dx + nx * b.radius, b.at.dy + ny * b.radius)
+        ..lineTo(a.at.dx + nx * a.radius, a.at.dy + ny * a.radius)
+        ..close();
+    }
+    return path;
+  }
+
+  // Selection, whole-stroke erasure and PDF export use a continuous outline.
+  List<Offset> _naturalOutline() {
+    final line = inkLine();
+    if (line.isEmpty) return [];
+    final left = <Offset>[], right = <Offset>[];
+    void arc(List<Offset> side, InkPoint p, double start, double sweep) {
+      final steps = max(1, (sweep.abs() * 6).ceil());
+      for (var i = 0; i <= steps; i++) {
+        side.add(
+          p.at + Offset.fromDirection(start + sweep * i / steps, p.radius),
+        );
+      }
+    }
+
+    if (line.length == 1) {
+      arc(left, line.first, 0, pi * 2);
+      return left;
+    }
+    var direction = (line[1].at - line.first.at).direction;
+    arc(left, line.first, direction + pi / 2, pi);
+    for (var i = 1; i < line.length - 1; i++) {
+      final p = line[i];
+      final next = (line[i + 1].at - p.at).direction;
+      final turn = (next - direction + pi) % (2 * pi) - pi;
+      final normal = Offset.fromDirection(
+        direction + turn / 2 + pi / 2,
+        p.radius,
+      );
+      if (turn > 0.1) {
+        arc(left, p, direction - pi / 2, turn);
+      } else {
+        left.add(p.at - normal);
+      }
+      if (turn < -0.1) {
+        arc(right, p, direction + pi / 2, turn);
+      } else {
+        right.add(p.at + normal);
+      }
+      direction = next;
+    }
+    arc(left, line.last, direction - pi / 2, pi);
+    return left..addAll(right.reversed);
+  }
 
   void shift(Offset offset) {
     if (offset == .zero) return;
@@ -107,6 +189,7 @@ class Stroke {
   );
 
   void markPolygonNeedsUpdating() {
+    _builtPoints = 0;
     _bounds = null;
     _lowQualityPolygon = null;
     _highQualityPolygon = null;
@@ -122,6 +205,7 @@ class Stroke {
     required this.page,
     required this.toolId,
     this.creativeBrush = false,
+    this.naturalInk = false,
   });
 
   factory fromJson(
@@ -202,6 +286,7 @@ class Stroke {
       page: page,
       toolId: toolId,
       creativeBrush: json['cb'] == true,
+      naturalInk: json['ni'] == true,
     )..points.addAll(points);
   }
   Map<String, dynamic> toJson() {
@@ -217,6 +302,7 @@ class Stroke {
       'pe': pressureEnabled,
       'c': color.toARGB32(),
       if (creativeBrush) 'cb': true,
+      if (naturalInk) 'ni': true,
     }..addAll(options.toJson());
   }
 
@@ -228,7 +314,12 @@ class Stroke {
     }
 
     points.add(PointVector(point.dx, point.dy, pressure));
-    markPolygonNeedsUpdating();
+    if (naturalInk) {
+      _bounds = null;
+      _lowQualityPolygon = _highQualityPolygon = null;
+    } else {
+      markPolygonNeedsUpdating();
+    }
   }
 
   /// Makes this a straight line of even width from [a] to [b]: what the
@@ -296,6 +387,7 @@ class Stroke {
 
   @protected
   List<Offset> getPolygon({required StrokeQuality quality}) {
+    if (naturalInk) return _naturalOutline();
     if (!pressureEnabled) {
       options.simulatePressure = false;
     }
@@ -458,6 +550,8 @@ class Stroke {
   /// If the resulting line is close to horizontal or vertical,
   /// it will be snapped to be exactly horizontal or vertical.
   void convertToLine() {
+    naturalInk = false;
+    markPolygonNeedsUpdating();
     assert(points.length >= 2);
 
     // Use the average pressure
@@ -617,6 +711,7 @@ class Stroke {
   /// Such strokes are recognised by their points: they are few, and the last
   /// point is repeated (see [setVertexHandles]).
   List<Offset>? get vertexHandles {
+    if (naturalInk) return null;
     final n = points.length;
     if (n < 3 || n > _maxVertexPoints) return null;
     if (this is CircleStroke || this is RectangleStroke) return null;
@@ -669,6 +764,7 @@ class Stroke {
     page: page,
     toolId: toolId,
     creativeBrush: creativeBrush,
+    naturalInk: naturalInk,
   )..points.addAll(points);
 
   // -- the ink as it is drawn ----------------------------------------------
@@ -692,6 +788,7 @@ class Stroke {
   /// This is what the eraser cuts, so that what is left of a stroke stays
   /// where it was and as wide as it was (see [fromInkLine]).
   List<InkPoint> inkLine() {
+    if (naturalInk) return List.generate(points.length, _inkAt);
     if (points.isEmpty) return const [];
     // A line whose width was made up from the pen's speed keeps those
     // widths from the first time it is drawn in full: make sure it has been.

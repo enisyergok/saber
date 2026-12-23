@@ -284,9 +284,13 @@ class EditorState extends State<Editor> {
     _transformationController.addListener(_queuePenOverlaySync);
     stows.penOverlay.addListener(_queuePenOverlaySync);
     stows.penPredict.addListener(_queuePenOverlaySync);
+    stows.naturalInk.addListener(_queuePenOverlaySync);
     stows.huaweiPenPrediction.addListener(_queuePenOverlaySync);
     stows.huaweiPenMode.addListener(_queuePenOverlaySync);
     stows.rulerMode.addListener(_queuePenOverlaySync);
+    stows.angleGuide.addListener(_queuePenOverlaySync);
+    stows.dimensionMode.addListener(_queuePenOverlaySync);
+    stows.measureMode.addListener(_queuePenOverlaySync);
     OpenTabs.paths.addListener(_setState);
     stows.editorPageSidebar.addListener(_setState);
     stows.penProbe.addListener(_setState);
@@ -1055,6 +1059,9 @@ class EditorState extends State<Editor> {
         dragPageIndex!,
         currentPressure,
         at: details.sourceTimeStamp,
+        stylusPixelsPerUnit: currentPointerKind == PointerDeviceKind.stylus
+            ? _pixelsPerUnit(page.renderBox!)
+            : null,
       );
     } else if (currentTool is Eraser) {
       final eraser = currentTool as Eraser;
@@ -1230,7 +1237,9 @@ class EditorState extends State<Editor> {
           return;
         }
 
-        final recognise = pen.usesAssists && !ShapeSnap.lastWasSnapped;
+        final recognise = pen.usesAssists &&
+            !newStroke.naturalInk &&
+            !ShapeSnap.lastWasSnapped;
         // The angle guide and dimensions are for straight lines, so with
         // either of them on a line drawn straight is made straight, whether
         // or not lines are straightened otherwise; dimensions are for
@@ -1257,7 +1266,7 @@ class EditorState extends State<Editor> {
                 measure: stows.measureMode.value,
               )
             : const <Stroke>[];
-        if (stows.shapeSnapEndpoints.value) {
+        if (!newStroke.naturalInk && stows.shapeSnapEndpoints.value) {
           ShapeSnap.snapToEndpoints(newStroke, page.strokes);
         }
 
@@ -2626,6 +2635,10 @@ class EditorState extends State<Editor> {
   /// How the pen's next line is drawn, or null if the fast live ink does not
   /// apply (it is off, another tool is in use, the pen draws something the
   /// overlay can't show).
+  double _pixelsPerUnit(RenderBox box) =>
+      (box.localToGlobal(const Offset(1, 0)) - box.localToGlobal(Offset.zero))
+          .distance * MediaQuery.devicePixelRatioOf(context);
+
   Map<String, Object?>? _penOverlayConfig() {
     if (!stows.penOverlay.value || coreInfo.readOnly) return null;
     if (ModalRoute.of(context)?.isCurrent == false) return null;
@@ -2647,11 +2660,7 @@ class EditorState extends State<Editor> {
     final area = _canvasGestureDetectorKey.currentContext?.findRenderObject();
     if (pageBox == null || area is! RenderBox || !area.hasSize) return null;
     final ratio = MediaQuery.devicePixelRatioOf(context);
-    final unit =
-        (pageBox.localToGlobal(const Offset(1, 0)) -
-                pageBox.localToGlobal(Offset.zero))
-            .distance *
-        ratio;
+    final unit = _pixelsPerUnit(pageBox);
     if (!unit.isFinite || unit <= 0) return null;
 
     final options = tool.strokeOptions;
@@ -2681,7 +2690,9 @@ class EditorState extends State<Editor> {
       'color': argb,
       'size': options.size * unit,
       'thinning': options.thinning,
-      'taper': taper * unit,
+      'naturalInk': tool.naturalWriting,
+      'pressureResponse': StylusProfile.pressureResponse,
+      'taper': tool.naturalWriting ? 0.0 : taper * unit,
       'pressure': pressures,
       'left': topLeft.dx,
       'top': topLeft.dy,
@@ -2691,7 +2702,9 @@ class EditorState extends State<Editor> {
       // generic pen setting. Both must be enabled; neither setting overwrites
       // the other.
       'predict':
-          stows.penPredict.value && StylusProfile.vendorPredictionEnabled,
+          !tool.naturalWriting &&
+          stows.penPredict.value &&
+          StylusProfile.vendorPredictionEnabled,
       'predictionPointLimit': StylusProfile.predictionPointLimit,
     };
   }
@@ -4318,9 +4331,13 @@ class EditorState extends State<Editor> {
     _transformationController.removeListener(_queuePenOverlaySync);
     stows.penOverlay.removeListener(_queuePenOverlaySync);
     stows.penPredict.removeListener(_queuePenOverlaySync);
+    stows.naturalInk.removeListener(_queuePenOverlaySync);
     stows.huaweiPenPrediction.removeListener(_queuePenOverlaySync);
     stows.huaweiPenMode.removeListener(_queuePenOverlaySync);
     stows.rulerMode.removeListener(_queuePenOverlaySync);
+    stows.angleGuide.removeListener(_queuePenOverlaySync);
+    stows.dimensionMode.removeListener(_queuePenOverlaySync);
+    stows.measureMode.removeListener(_queuePenOverlaySync);
     PenOverlay.sync(null);
     OpenTabs.paths.removeListener(_setState);
 

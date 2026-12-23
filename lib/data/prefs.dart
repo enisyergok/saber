@@ -267,6 +267,12 @@ class Stows {
     volatile: !_isOnMainIsolate,
   );
 
+  final naturalInk = PlainStow(
+    'naturalInk',
+    Platform.isAndroid,
+    volatile: !_isOnMainIsolate,
+  );
+
   /// With the fast live ink on: draw the line a little ahead of the pen,
   /// where a Kalman filter guesses the pen will be when the picture reaches
   /// the screen. Only shown on the overlay, never saved (see PenOverlay).

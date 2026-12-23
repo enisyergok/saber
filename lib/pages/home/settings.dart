@@ -662,6 +662,12 @@ class _SettingsPageState extends State<SettingsPage> {
             pref: stows.penOverlay,
           ),
           SettingsSwitch(
+            title: DefterStrings.naturalInk,
+            subtitle: DefterStrings.naturalInkSubtitle,
+            icon: Symbols.ink_pen_rounded,
+            pref: stows.naturalInk,
+          ),
+          SettingsSwitch(
             title: DefterStrings.penPredict,
             subtitle: DefterStrings.penPredictSubtitle,
             icon: Symbols.trending_flat_rounded,

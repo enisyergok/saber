@@ -36,6 +36,14 @@ abstract class PenFeel {
     return (previous + delta * response).clamp(0.0, 1.0);
   }
 
+  /// Stabilise small movements in screen space without buffering the next
+  /// sample. Keep this in sync with Android NaturalInk.response.
+  static double steadyResponse(double step) {
+    if (!step.isFinite || step < 0.32) return 0;
+    if (step >= 2.4) return 1;
+    return 0.30 + 0.70 * (step - 0.32) / 2.08;
+  }
+
   /// The angle the calligraphy pen's flat nib is held at: 45 degrees, so
   /// lines going up to the right are thin and those going down to the
   /// right are thick.

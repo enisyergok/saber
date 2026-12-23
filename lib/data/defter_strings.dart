@@ -1066,6 +1066,10 @@ abstract class DefterStrings {
   static String get floatLayoutSubtitle => _tr
       ? 'Sayfa tüm ekranı kaplar; araçlar üstte yüzen kapsüllerde, seçili aracın ayarları hemen altında'
       : 'The page fills the screen; the tools float in capsules at the top, with the options of the tool in use right under them';
+  static String get naturalInk => _tr ? 'Doğal el yazısı' : 'Natural handwriting';
+  static String get naturalInkSubtitle => _tr
+      ? 'Dolma ve tükenmez kalemde ucu sabitler. Kalem tahmini, otomatik düzleştirme ve uç inceltme yerine kalem basıncını kullanır. Şekil için basılı tutabilirsin.'
+      : 'Steadies fountain and ballpoint stylus strokes. Uses pen pressure without prediction, automatic straightening or artificial taper. Hold to snap shapes.';
   static String get penPredict => _tr ? 'Kalem tahmini' : 'Pen prediction';
   static String get penPredictSubtitle => _tr
       ? 'Hızlı canlı çizgide kararlı hareketlerde ucu en fazla 1,5 ekran pikseli uzatır. Keskin dönüşte tahmini keser. Tahmin kaydedilmez.'
