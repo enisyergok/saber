@@ -8,6 +8,7 @@ import 'package:one_dollar_unistroke_recognizer/one_dollar_unistroke_recognizer.
 import 'package:saber/components/canvas/_canvas_background_painter.dart';
 import 'package:saber/components/canvas/_canvas_painter.dart';
 import 'package:saber/components/canvas/_stroke.dart';
+import 'package:saber/components/canvas/ink_tiles.dart';
 import 'package:saber/components/canvas/canvas_image.dart';
 import 'package:saber/components/canvas/image/editor_image.dart';
 import 'package:saber/components/eink/eink_scope.dart';
@@ -70,7 +71,34 @@ class InnerCanvas extends StatefulWidget {
   State<InnerCanvas> createState() => _InnerCanvasState();
 }
 
-class _InnerCanvasState extends State<InnerCanvas> {
+class _InnerCanvasState extends State<InnerCanvas> with WidgetsBindingObserver {
+  final _tiles = InkTiles();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didHaveMemoryPressure() => _tiles.clear();
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _tiles.clear();
+    super.dispose();
+  }
+
+  double _physicalScale(double ratio) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached) return 0;
+    return (box.localToGlobal(const Offset(1, 0)) -
+                box.localToGlobal(Offset.zero))
+            .distance *
+        ratio;
+  }
+
   int _loadingGrainStep = 0;
 
   /// The paper grain for e-ink mode, once its tile has been made.
@@ -91,6 +119,7 @@ class _InnerCanvasState extends State<InnerCanvas> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final ratio = MediaQuery.devicePixelRatioOf(context);
     final colorScheme = theme.colorScheme;
     final brightness = theme.brightness;
     final eInk = EInkScope.maybeOf(context);
@@ -229,6 +258,9 @@ class _InnerCanvasState extends State<InnerCanvas> {
               child: CustomPaint(
                 painter: CanvasPainter(
                   layer: .dry,
+                  // Thumbnails and exports keep their vector rendering.
+                  tiles: widget.liveInkListenable == null ? null : _tiles,
+                  inkScale: () => _physicalScale(ratio),
                   repaint: widget.redrawPageListenable,
                   invert: invert,
                   eInk: eInk,

@@ -621,15 +621,7 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             pending = swap
             prediction
         }
-        for (s in fresh) {
-            if (s.first) {
-                strokeSegments.clear()
-                blocks.clear()
-            }
-            if (strokeSegments.size % blockSize == 0) blocks.add(RectF())
-            blocks.last().union(s.left, s.top, s.right, s.bottom)
-            strokeSegments.add(s)
-        }
+        indexFresh(0)
 
         dirty.setEmpty()
         for (s in fresh) dirty.union(s.left, s.top, s.right, s.bottom)
@@ -638,6 +630,37 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             ahead?.let { dirty.union(it.left, it.top, it.right, it.bottom) }
         }
         return ahead
+    }
+
+    private fun indexFresh(start: Int) {
+        for (i in start until fresh.size) {
+            val s = fresh[i]
+            if (s.first) {
+                strokeSegments.clear()
+                blocks.clear()
+            }
+            if (strokeSegments.size % blockSize == 0) blocks.add(RectF())
+            blocks.last().union(s.left, s.top, s.right, s.bottom)
+            strokeSegments.add(s)
+        }
+    }
+
+    // Keep the original batch and its tip together unless the entire new
+    // batch fits. Publishing while lockCanvas blocks also queues a draw,
+    // so a rejected batch will be retried with a new damage rectangle.
+    private fun catchUp(previous: Segment?, full: Boolean, rect: Rect): Segment? {
+        val start = fresh.size
+        val tip = synchronized(exchange) {
+            if (!LateInk.accepts(pending, prediction, { it.first }) {
+                    full || (it.left >= rect.left && it.top >= rect.top &&
+                        it.right <= rect.right && it.bottom <= rect.bottom)
+                }) return previous
+            for (i in pending.indices) fresh.add(pending[i])
+            pending.clear()
+            prediction
+        }
+        indexFresh(start)
+        return tip
     }
 
     private fun paintFrame(canvas: Canvas, whole: Boolean, ahead: Segment? = takeFrame()): Int {
@@ -857,6 +880,9 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             // Android may enlarge it, including to the entire surface.
             val full = redrawAll || fresh.any { it.first }
             dirty.roundOut(damage)
+            // Reserve space for about one refresh of new motion. These pixels
+            // are repainted only after the holder has granted the rectangle.
+            if (!full) damage.inset(-LateInk.MARGIN_PX, -LateInk.MARGIN_PX)
             val beforeLock = if (measuring) System.nanoTime() else 0L
             val canvas = try {
                 if (full) holder.lockCanvas() else holder.lockCanvas(damage)
@@ -868,9 +894,11 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
                 return@Runnable
             }
             val locked = if (beforeLock != 0L) System.nanoTime() else 0L
+            val countBeforeLock = fresh.size
             try {
+                val latest = catchUp(ahead, full, damage)
                 if (!full) dirty.set(damage)
-                paintFrame(canvas, whole = full, ahead = ahead)
+                paintFrame(canvas, whole = full, ahead = latest)
                 redrawAll = false
             } finally {
                 holder.unlockCanvasAndPost(canvas)
@@ -881,6 +909,10 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
                     if (measuring && lockNs.size < 20000) {
                         lockNs.add(locked - beforeLock)
                         drawPostNs.add(posted - locked)
+                        lateSamples += fresh.size - countBeforeLock
+                        fresh.lastOrNull()?.let {
+                            newestMs.add((SystemClock.uptimeMillis() - it.at).coerceAtLeast(0))
+                        }
                     }
                 }
             }
@@ -894,6 +926,8 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
     private val delays = ArrayList<Long>()
     private val lockNs = ArrayList<Long>()
     private val drawPostNs = ArrayList<Long>()
+    private val newestMs = ArrayList<Long>()
+    private var lateSamples = 0
     private var predictedFrames = 0
     private var maxLeadPx = 0f
 
@@ -902,6 +936,8 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
             delays.clear()
             lockNs.clear()
             drawPostNs.clear()
+            newestMs.clear()
+            lateSamples = 0
             predictedFrames = 0
             maxLeadPx = 0f
             secondaryStarts = 0
@@ -919,11 +955,13 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         val longestTip: Float
         val waits: List<Long>
         val draws: List<Long>
+        val tips: List<Long>
         synchronized(delays) {
             measuring = false
             sorted = delays.sorted()
             waits = lockNs.sorted()
             draws = drawPostNs.sorted()
+            tips = newestMs.sorted()
             predicted = predictedFrames
             longestTip = maxLeadPx
         }
@@ -932,6 +970,10 @@ class InkOverlay(private val activity: Activity, private val onLayerReady: () ->
         return mapOf(
             "count" to sorted.size,
             "surfaceFrames" to waits.size,
+            "lateSamples" to lateSamples,
+            "tipFrames" to tips.size,
+            "tip50" to if (tips.isEmpty()) 0.0 else tips[(tips.size - 1) / 2].toDouble(),
+            "tip95" to if (tips.isEmpty()) 0.0 else tips[(tips.size - 1) * 95 / 100].toDouble(),
             "lock95" to if (waits.isEmpty()) 0.0 else waits[(waits.size - 1) * 95 / 100] / 1e6,
             "drawPost95" to if (draws.isEmpty()) 0.0 else draws[(draws.size - 1) * 95 / 100] / 1e6,
             "secondaryStarts" to secondaryStarts,

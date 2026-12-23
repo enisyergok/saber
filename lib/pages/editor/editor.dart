@@ -2862,7 +2862,9 @@ class EditorState extends State<Editor> {
               ..dstRect.shift(duplicationFeedbackOffset);
           }).toList();
 
-          page.strokes.addAll(duplicatedStrokes);
+          for (final copy in duplicatedStrokes) {
+            page.insertStroke(copy);
+          }
           page.images.addAll(duplicatedImages);
 
           select.selectResult = select.selectResult.copyWith(

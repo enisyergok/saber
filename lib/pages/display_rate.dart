@@ -41,6 +41,35 @@ class _DisplayRatePageState extends State<DisplayRatePage>
   late final Ticker _ticker;
 
   DisplayRateInfo? _info;
+  bool _switching = false;
+  Timer? _refresh;
+
+  Future<void> _changePolicy(Set<String> choices) async {
+    if (_switching || choices.isEmpty) return;
+    setState(() => _switching = true);
+    final ok = await DisplayRate.setPolicy(choices.single);
+    if (!mounted) return;
+    setState(() {
+      _switching = false;
+      if (ok) {
+        _meter.clear();
+        _measured = null;
+      }
+    });
+    if (!ok) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(DefterStrings.rateRequestFailed)));
+      return;
+    }
+    await _read();
+    if (!mounted) return;
+    _refresh?.cancel();
+    _refresh = Timer(const Duration(seconds: 2), () {
+      if (mounted) unawaited(_read());
+    });
+  }
+
   double? _measured;
   Duration _shownAt = Duration.zero;
 
@@ -60,6 +89,7 @@ class _DisplayRatePageState extends State<DisplayRatePage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _refresh?.cancel();
     _ticker.dispose();
     _sweep.dispose();
     super.dispose();
@@ -70,6 +100,7 @@ class _DisplayRatePageState extends State<DisplayRatePage>
     // Coming back from the settings: the answer may be another one now.
     if (state == AppLifecycleState.resumed) {
       _meter.clear();
+      setState(() => _measured = null);
       unawaited(_read());
     }
   }
@@ -90,8 +121,7 @@ class _DisplayRatePageState extends State<DisplayRatePage>
     if (rate != _measured) setState(() => _measured = rate);
   }
 
-  String _hz(double? value) =>
-      value == null ? '—' : '${value.round()} Hz';
+  String _hz(double? value) => value == null ? '—' : '${value.round()} Hz';
 
   String get _report {
     final info = _info;
@@ -102,6 +132,8 @@ class _DisplayRatePageState extends State<DisplayRatePage>
       'kip: ${info?.mode?.toStringAsFixed(1) ?? '?'}',
       'uygulamaya verilen: ${info?.app?.toStringAsFixed(1) ?? '?'}',
       'cihaz: ${info?.maker ?? '?'} ${info?.model ?? '?'}, API ${info?.sdk ?? '?'}',
+      if (info != null && info.isMatePad)
+        'Noteva ${info.policy}, ${DefterStrings.ratePower} ${info.powerSaving}',
       info?.details ?? '',
     ].join('\n');
   }
@@ -198,8 +230,10 @@ class _DisplayRatePageState extends State<DisplayRatePage>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(text, style: theme.textTheme.bodyLarge),
-                        if (verdict == DisplayRateVerdict.heldBack ||
-                            verdict == DisplayRateVerdict.noFasterMode) ...[
+                        if (info?.isMatePad != true &&
+                            (verdict == DisplayRateVerdict.heldBack ||
+                                verdict ==
+                                    DisplayRateVerdict.noFasterMode)) ...[
                           const SizedBox(height: 12),
                           Text(DefterStrings.rateSteps),
                         ],
@@ -211,6 +245,40 @@ class _DisplayRatePageState extends State<DisplayRatePage>
             ),
           ),
           const SizedBox(height: 12),
+          if (info != null && info.isMatePad) ...[
+            Text(DefterStrings.ratePolicy, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 6),
+            Text(DefterStrings.rateMatePad),
+            if (info.powerSaving != null)
+              row(
+                DefterStrings.ratePower,
+                DefterStrings.ratePowerState(info.powerSaving!),
+              ),
+            if (max != null && max > DisplayRate.usualRate) ...[
+              const SizedBox(height: 8),
+              SegmentedButton<String>(
+                key: const Key('matePadRate'),
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(
+                    value: 'auto',
+                    label: Text(DefterStrings.rateAuto),
+                  ),
+                  ButtonSegment(
+                    value: 'mode',
+                    label: Text(DefterStrings.rateMode(_hz(max))),
+                  ),
+                  ButtonSegment(
+                    value: 'rate',
+                    label: Text(DefterStrings.rateOnly),
+                  ),
+                ],
+                selected: {info.policy},
+                onSelectionChanged: _switching ? null : _changePolicy,
+              ),
+            ],
+            const SizedBox(height: 14),
+          ],
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -280,7 +348,9 @@ class _SweepPainter extends CustomPainter {
       track,
     );
     final width = math.max(24.0, size.width * 0.08);
-    final x = (size.width - width) * (0.5 - 0.5 * math.cos(position.value * 2 * math.pi));
+    final x =
+        (size.width - width) *
+        (0.5 - 0.5 * math.cos(position.value * 2 * math.pi));
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromLTWH(x, 0, width, size.height),

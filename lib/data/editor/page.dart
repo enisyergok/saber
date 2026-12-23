@@ -196,34 +196,33 @@ class EditorPage extends ChangeNotifier implements HasSize {
   /// Inserts a stroke, while keeping the strokes sorted by
   /// pen type and color.
   void insertStroke(Stroke newStroke) {
-    final int newStrokeColor = newStroke.color.toARGB32();
-
-    int index = 0;
-    for (final stroke in strokes) {
-      final penTypeComparison = stroke.toolId.id.compareTo(newStroke.toolId.id);
-      final color = stroke.color.toARGB32();
-      if (penTypeComparison > 0) {
-        break; // this stroke's pen type comes after the new stroke's pen type
-      } else if (stroke.toolId == .highlighter &&
-          penTypeComparison == 0 &&
-          color > newStrokeColor) {
-        break; // this highlighter color comes after the new highlighter color
-      }
-      index++;
+    // Most long handwriting pages receive another stroke of the last pen.
+    // Keep equal pen types in insertion order, including equal highlight colours.
+    if (strokes.isEmpty || _compareInk(strokes.last, newStroke) <= 0) {
+      strokes.add(newStroke);
+      return;
     }
 
-    strokes.insert(index, newStroke);
+    var lo = 0, hi = strokes.length;
+    while (lo < hi) {
+      final mid = lo + ((hi - lo) >> 1);
+      if (_compareInk(strokes[mid], newStroke) > 0) {
+        hi = mid;
+      } else {
+        lo = mid + 1;
+      }
+    }
+    strokes.insert(lo, newStroke);
+  }
+
+  static int _compareInk(Stroke a, Stroke b) {
+    final tools = a.toolId.id.compareTo(b.toolId.id);
+    if (tools != 0 || a.toolId != .highlighter) return tools;
+    return a.color.toARGB32().compareTo(b.color.toARGB32());
   }
 
   /// Sorts the strokes by pen type and color.
-  void sortStrokes() {
-    strokes.sort((Stroke a, Stroke b) {
-      final penTypeComparison = a.toolId.id.compareTo(b.toolId.id);
-      if (penTypeComparison != 0) return penTypeComparison;
-      if (a.toolId != .highlighter) return 0;
-      return a.color.toARGB32().compareTo(b.color.toARGB32());
-    });
-  }
+  void sortStrokes() => strokes.sort(_compareInk);
 
   static List<Stroke> parseStrokesJson(
     List<dynamic>? strokes, {

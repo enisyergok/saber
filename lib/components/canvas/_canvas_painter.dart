@@ -9,6 +9,7 @@ import 'package:perfect_freehand/perfect_freehand.dart';
 import 'package:saber/components/canvas/_circle_stroke.dart';
 import 'package:saber/components/canvas/_rectangle_stroke.dart';
 import 'package:saber/components/canvas/_stroke.dart';
+import 'package:saber/components/canvas/ink_tiles.dart';
 import 'package:saber/data/editor/page.dart';
 import 'package:saber/data/eink/eink_style.dart';
 import 'package:saber/data/extensions/color_extensions.dart';
@@ -50,11 +51,15 @@ class CanvasPainter extends CustomPainter {
     required this.totalPages,
     required this.currentScale,
     required this.defaultTextStyle,
+    this.tiles,
+    this.inkScale,
   }) : _finishedCount = strokes.length;
 
   // The list is mutated in place. Snapshot the count to also detect dots
   // whose down and up occurred between two Flutter frames.
   final int _finishedCount;
+  final InkTiles? tiles;
+  final double Function()? inkScale;
 
   final InkLayer layer;
   final bool invert;
@@ -95,7 +100,7 @@ class CanvasPainter extends CustomPainter {
     switch (layer) {
       case .dry:
         _drawHighlighterStrokes(canvas, canvasRect);
-        _drawNonHighlighterStrokes(canvas);
+        _drawNonHighlighterStrokes(canvas, size);
         // The page number only changes with the page, so it is cached with
         // the strokes (and repainted with them once fonts have loaded).
         _drawPageIndicator(canvas, size);
@@ -113,7 +118,8 @@ class CanvasPainter extends CustomPainter {
     if (layer == .dry) {
       // Touching down affects only the live layer. Repaint on commit,
       // replacement, or explicit page notifications for in-place edits.
-      return _finishedCount != oldDelegate._finishedCount ||
+      return tiles != oldDelegate.tiles ||
+          _finishedCount != oldDelegate._finishedCount ||
           !identical(strokes, oldDelegate.strokes) ||
           (oldDelegate.currentStroke != null &&
               currentStroke != oldDelegate.currentStroke) ||
@@ -170,10 +176,52 @@ class CanvasPainter extends CustomPainter {
     if (needToRestoreCanvasLayer) canvas.restore();
   }
 
-  void _drawNonHighlighterStrokes(Canvas canvas) {
-    late final paint = Paint();
+  void _drawNonHighlighterStrokes(Canvas canvas, Size size) {
+    final cache = tiles;
+    // Cache one contiguous run so pencils, shapes and shader brushes keep
+    // their exact z order. Highlighters are on the preceding blend layer.
+    var start = 0, end = 0, run = 0;
+    if (cache != null &&
+        currentSelection == null &&
+        strokes.length >= InkTiles.minimum) {
+      for (var i = 0; i < strokes.length; i++) {
+        final s = strokes[i];
+        if (s.toolId == .highlighter ||
+            s.toolId == .pencil ||
+            s.creativeBrush ||
+            s is CircleStroke ||
+            s is RectangleStroke) {
+          run = i + 1;
+        } else if (i + 1 - run > end - start) {
+          start = run;
+          end = i + 1;
+        }
+      }
+    }
+    if (end - start >= InkTiles.minimum && cache != null) {
+      _drawRange(canvas, 0, start);
+      final drawn = cache.draw(
+        canvas,
+        size,
+        inkScale!(),
+        strokes,
+        start,
+        end,
+        _selectPath,
+        _ink,
+      );
+      if (!drawn) _drawRange(canvas, start, end);
+      _drawRange(canvas, end, strokes.length);
+    } else {
+      cache?.clear();
+      _drawRange(canvas, 0, strokes.length);
+    }
+  }
 
-    for (final stroke in strokes) {
+  void _drawRange(Canvas canvas, int start, int end) {
+    late final paint = Paint();
+    for (var i = start; i < end; i++) {
+      final stroke = strokes[i];
       if (stroke.toolId == .highlighter) continue;
 
       var color = _ink(stroke.color);

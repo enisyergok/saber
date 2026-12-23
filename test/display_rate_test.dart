@@ -178,6 +178,32 @@ void main() {
       expect(opened, 1);
     });
 
+    testWidgets(
+      'MatePad separates system mode, measured rate and requested policy',
+      (tester) async {
+        await show(
+          tester,
+          info: DisplayRateInfo.fromMap(const {
+            'max': 120,
+            'mode': 60,
+            'app': 120,
+            'maker': 'HUAWEI',
+            'model': 'MatePad 11.5',
+            'policy': 'rate',
+            'powerSaving': true,
+          }),
+        );
+        await frames(tester, 16667, 80);
+        expect(find.byKey(const Key('rateVerdict-heldBack')), findsOneWidget);
+        final select = tester.widget<SegmentedButton<String>>(
+          find.byKey(const Key('matePadRate')),
+        );
+        expect(select.selected, {'rate'});
+        expect(find.text(DefterStrings.ratePowerState(true)), findsOneWidget);
+        expect(find.text(DefterStrings.rateMode('120 Hz')), findsOneWidget);
+      },
+    );
+
     testWidgets('is content when the app is drawn at full rate', (
       tester,
     ) async {
@@ -221,9 +247,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text(DefterStrings.rateSettingsNotOpened), findsOneWidget);
       // Let the message leave before the page is taken down.
-      ScaffoldMessenger.of(
-        tester.element(find.byType(Scaffold).first),
-      ).removeCurrentSnackBar();
+      ScaffoldMessenger.of(tester.element(find.byType(Scaffold).first))
+          .removeCurrentSnackBar();
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
     });

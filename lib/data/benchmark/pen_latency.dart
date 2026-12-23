@@ -20,6 +20,12 @@ class PenLatencyRecorder {
   final _buildUs = <int>[];
   final _rasterUs = <int>[];
 
+  int _rebuilt = 0, _reused = 0;
+  void onTiles(int rebuilt, int reused) {
+    _rebuilt += rebuilt;
+    _reused += reused;
+  }
+
   int _pending = 0;
   int _newestPendingEventUs = 0;
   int _startedAtUs = 0;
@@ -118,6 +124,8 @@ class PenLatencyRecorder {
     final agesMs = rawAgesMs.map((e) => e - shiftMs);
 
     return PenLatencyReport(
+      rebuilt: _rebuilt,
+      reused: _reused,
       clocksDiffer: clocksDiffer,
       displayModes: displayModes,
       overlay: overlay,
@@ -178,6 +186,8 @@ class LatencyStat {
 /// The result of a pen latency recording.
 class PenLatencyReport {
   const PenLatencyReport({
+    this.rebuilt = 0,
+    this.reused = 0,
     required this.clocksDiffer,
     required this.displayModes,
     this.overlay,
@@ -203,6 +213,7 @@ class PenLatencyReport {
 
   /// Pen events and frames use different clocks on this device, so the
   /// event ages are relative to the freshest event seen.
+  final int rebuilt, reused;
   final bool clocksDiffer;
 
   /// The display modes the device offers and the one in use, if known.
@@ -339,6 +350,9 @@ class PenLatencyReport {
       'Hızlı çizgide kalem hızı ${fastSpeed.toStringAsFixed(0)} px/sn → '
       'çizgi ucu kalemin yaklaşık ${trailPx.toStringAsFixed(0)} px gerisinde',
     );
+    if (rebuilt + reused > 0) {
+      b.writeln('Yazı önbelleği: $reused bölge tekrar kullanıldı, $rebuilt bölge çizildi.');
+    }
     final fast = overlay;
     if (fast != null && fast['count'] != null && fast['count']! > 0) {
       final p50 = fast['p50'] ?? 0;
@@ -366,6 +380,15 @@ class PenLatencyReport {
           'Ayrı yüzey ($surfaceFrames kare, %95): '
           'tampon bekleme ${ms(fast['lock95'] ?? 0)} ms, '
           'çizim ve gönderim ${ms(fast['drawPost95'] ?? 0)} ms',
+        );
+      }
+      if ((fast['tipFrames'] ?? 0) > 0) {
+        b.writeln(
+          'Tampon beklerken aynı kareye alınan ek nokta: ${fast['lateSamples']?.toInt() ?? 0}',
+        );
+        b.writeln(
+          'Son gerçek nokta → gönderim: ortanca ${ms(fast['tip50'] ?? 0)} ms, '
+          '%95 ${ms(fast['tip95'] ?? 0)} ms',
         );
       }
       if (fast.containsKey('secondaryStarts')) {

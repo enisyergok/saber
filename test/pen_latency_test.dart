@@ -172,6 +172,10 @@ void main() {
           'surfaceFrames': 15,
           'lock95': 4.75,
           'drawPost95': 1.2,
+          'tipFrames': 14,
+          'lateSamples': 32,
+          'tip50': 4,
+          'tip95': 9,
         },
       ).toText();
       expect(
@@ -179,6 +183,8 @@ void main() {
         contains('Başka bir temas varken başlayan kalem çizgisi: 3'),
       );
       expect(text, contains('12 karede'));
+      expect(text, contains('ek nokta: 32'));
+      expect(text, contains('Son gerçek nokta → gönderim: ortanca 4.0 ms, %95 9.0 ms'));
       expect(text, contains('Ayrı yüzey (15 kare, %95)'));
       expect(text, contains('tampon bekleme 4.8 ms, çizim ve gönderim 1.2 ms'));
       expect(text, contains('Doğal el yazısı: 7 çizgi (tahminsiz)'));

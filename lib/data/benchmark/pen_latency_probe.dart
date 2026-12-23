@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart';
+import 'package:saber/components/canvas/ink_tiles.dart';
 import 'package:saber/data/benchmark/pen_latency.dart';
 import 'package:saber/data/prefs.dart';
 import 'package:saber/data/tools/stylus_profile.dart';
@@ -29,7 +30,9 @@ class PenLatencyProbe {
   /// Starts a recording.
   void start() {
     if (recording.value) return;
-    _recorder = PenLatencyRecorder()..start(_clock.elapsedMicroseconds);
+    final recorder = PenLatencyRecorder()..start(_clock.elapsedMicroseconds);
+    _recorder = recorder;
+    InkTiles.onPaint = recorder.onTiles;
     unawaited(_inkCall('statsReset'));
     if (!_frameHooked) {
       // Persistent callbacks can't be removed: this one does nothing
@@ -50,6 +53,7 @@ class PenLatencyProbe {
     SchedulerBinding.instance.removeTimingsCallback(_onTimings);
     final recorder = _recorder;
     _recorder = null;
+    InkTiles.onPaint = null;
     if (recorder == null) return null;
     final enabled = stows.penOverlay.value;
     final requested =

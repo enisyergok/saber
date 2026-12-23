@@ -199,6 +199,16 @@ abstract class DefterStrings {
   static String get rateSteps => _tr
       ? '1. Ayarlar > Ekran ve parlaklık > Ekran yenileme hızı bölümünde "Yüksek" seçin ("Dinamik" ya da "Akıllı" seçiliyse sistem uygulamaları 60 Hz\'de tutabilir).\n2. Güç tasarrufu modu açıksa kapatın.\n3. Bu sayfaya dönün: ölçülen sayı ekranın en yüksek hızına çıkmalı.'
       : '1. In Settings > Display & brightness > Screen refresh rate choose "High" (with "Dynamic" or "Smart" the system may keep apps at 60 Hz).\n2. Turn power saving off if it is on.\n3. Come back to this page: the measured number should reach the screen\'s fastest rate.';
+  static String get ratePolicy => _tr ? 'Noteva için ekran isteği' : 'Display request for Noteva';
+  static String get rateAuto => _tr ? 'Otomatik' : 'Auto';
+  static String get rateOnly => _tr ? 'Yalnızca hız' : 'Rate only';
+  static String rateMode(String hz) => _tr ? '$hz modu' : '$hz mode';
+  static String get ratePower => _tr ? 'Güç tasarrufu' : 'Power saving';
+  static String ratePowerState(bool on) => _tr ? (on ? 'Açık' : 'Kapalı') : (on ? 'On' : 'Off');
+  static String get rateRequestFailed => _tr ? 'Ekran isteği değiştirilemedi.' : 'Could not change the display request.';
+  static String get rateMatePad => _tr
+      ? 'Huawei’de Ekran ve parlaklık → Ekran yenileme hızı bölümünde varsa Yüksek seçeneğini deneyin. Aşağıdaki seçim sadece Noteva için geçerlidir. Mod aynı çözünürlükteki en hızlı ekran modunu, yalnızca hız ise yenileme hızını ister. Sonucu ölçülen kare hızından kontrol edin.'
+      : 'On Huawei, try High under Display & brightness → Screen refresh rate if available. This choice applies only to Noteva. Mode requests the fastest mode at the same resolution. Rate only requests the refresh rate. Check the measured frame rate after switching.';
   static String get rateMeasuring => _tr ? 'Ölçülüyor…' : 'Measuring…';
   static String get rateNoInfo => _tr
       ? 'Bu cihazdan ekran bilgisi alınamadı; yalnızca ölçülen hız gösteriliyor.'

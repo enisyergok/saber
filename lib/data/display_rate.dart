@@ -12,6 +12,8 @@ class DisplayRateInfo {
     this.maker,
     this.model,
     this.details,
+    this.policy = 'auto',
+    this.powerSaving,
   });
 
   /// The fastest rate the screen has at its current resolution, in Hz.
@@ -30,11 +32,22 @@ class DisplayRateInfo {
 
   /// The screen's modes and what the app asked for, as text.
   final String? details;
+  final String policy;
+  final bool? powerSaving;
+  bool get isMatePad =>
+      maker?.toLowerCase() == 'huawei' ||
+      (model?.toLowerCase().contains('matepad') ?? false);
 
   static double? _number(Object? value) =>
       value is num && value > 0 ? value.toDouble() : null;
 
   factory fromMap(Map<Object?, Object?> map) => DisplayRateInfo(
+    policy: switch (map['policy']) {
+      'rate' => 'rate',
+      'mode' => 'mode',
+      _ => 'auto',
+    },
+    powerSaving: map['powerSaving'] is bool ? map['powerSaving'] as bool : null,
     max: _number(map['max']),
     mode: _number(map['mode']),
     app: _number(map['app']),
@@ -82,6 +95,17 @@ abstract class DisplayRate {
       return null;
     } on MissingPluginException {
       return null;
+    }
+  }
+
+  static Future<bool> setPolicy(String policy) async {
+    try {
+      return await channel.invokeMethod<bool>('setRefreshPolicy', policy) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
     }
   }
 

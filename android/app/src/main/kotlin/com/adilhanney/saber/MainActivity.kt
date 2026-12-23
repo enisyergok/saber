@@ -289,6 +289,20 @@ class MainActivity: FlutterActivity() {
                 when (call.method) {
                     "modes" -> result.success(describeDisplayModes())
                     "refreshInfo" -> result.success(refreshInfo())
+                    "setRefreshPolicy" -> {
+                        val policy = call.arguments as? String
+                        if (policy == null || policy !in setOf("auto", "mode", "rate")) {
+                            result.success(false)
+                        } else {
+                            getSharedPreferences("noteva-display", MODE_PRIVATE)
+                                .edit().putString("policy", policy).apply()
+                            rateOnlyDisplay = -1
+                            penHandler.removeCallbacks(recheckRate)
+                            requestHighestRefreshRate()
+                            if (policy == "auto") penHandler.postDelayed(recheckRate, 1200)
+                            result.success(true)
+                        }
+                    }
                     "openDisplaySettings" -> {
                         try {
                             startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
@@ -529,6 +543,8 @@ class MainActivity: FlutterActivity() {
         info["sdk"] = Build.VERSION.SDK_INT
         info["maker"] = Build.MANUFACTURER
         info["model"] = Build.MODEL
+        info["policy"] = refreshPolicy()
+        info["powerSaving"] = getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode
         info["details"] = describeDisplayModes()
         return info
     }
@@ -539,6 +555,9 @@ class MainActivity: FlutterActivity() {
     /// through the drawing surface.
     // preferredDisplayModeId overrides preferredRefreshRate. If the system
     // retained a slower mode, try a rate-only window vote once per resume.
+    private fun refreshPolicy() =
+        getSharedPreferences("noteva-display", MODE_PRIVATE).getString("policy", "auto") ?: "auto"
+
     private var rateOnlyDisplay = -1
     private val recheckRate = Runnable {
         if (resumed) requestHighestRefreshRate(checkActive = true)
@@ -557,11 +576,16 @@ class MainActivity: FlutterActivity() {
                 }
                 .maxByOrNull { it.refreshRate } ?: return
             val params = window.attributes
-            if (checkActive && params.preferredDisplayModeId == best.modeId &&
+            val policy = refreshPolicy()
+            if (policy == "auto" && checkActive && params.preferredDisplayModeId == best.modeId &&
                 current.refreshRate < best.refreshRate * 0.9f) {
                 rateOnlyDisplay = display.displayId
             }
-            val targetMode = if (rateOnlyDisplay == display.displayId) 0 else best.modeId
+            val targetMode = when (policy) {
+                "rate" -> 0
+                "mode" -> best.modeId
+                else -> if (rateOnlyDisplay == display.displayId) 0 else best.modeId
+            }
             if (params.preferredDisplayModeId != targetMode || params.preferredRefreshRate != best.refreshRate) {
                 params.preferredDisplayModeId = targetMode
                 params.preferredRefreshRate = best.refreshRate
@@ -571,7 +595,7 @@ class MainActivity: FlutterActivity() {
             val surface = applySurfaceFrameRate(best.refreshRate)
             val views = applyViewFrameRate(best.refreshRate)
             val strategy = if (targetMode == 0) "rate only" else "mode $targetMode"
-            requestNote = "asked $strategy (${Math.round(best.refreshRate)} Hz), surface: $surface, views: $views"
+            requestNote = "$policy, asked $strategy (${Math.round(best.refreshRate)} Hz), surface: $surface, views: $views"
         } catch (e: Exception) {
             // Keep the system's choice if this isn't possible.
             requestNote = "request failed: ${e.javaClass.simpleName}"
